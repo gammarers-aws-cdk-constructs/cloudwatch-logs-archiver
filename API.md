@@ -4,6 +4,8 @@
 
 ### CloudWatchLogsArchiver <a name="CloudWatchLogsArchiver" id="cloudwatch-logs-archiver.CloudWatchLogsArchiver"></a>
 
+- *Implements:* constructs.IConstruct, constructs.IDependable
+
 CDK construct that sets up archiving of CloudWatch Logs to S3.
 
 Creates an S3 bucket, a durable Lambda function, and an EventBridge Scheduler
@@ -153,6 +155,8 @@ The tree node.
 
 
 ### CloudWatchLogsArchiveStack <a name="CloudWatchLogsArchiveStack" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStack"></a>
+
+- *Implements:* constructs.IConstruct, constructs.IDependable, aws-cdk-lib.ITaggable
 
 CDK Stack that deploys the daily CloudWatch Logs archive solution.
 

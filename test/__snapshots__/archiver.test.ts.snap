@@ -275,7 +275,7 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
         ],
         "Code": {
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-us-east-1",
-          "S3Key": "e4831b85c70d87e3f23909561b99ca688799ad84cc4aa3bfccbabcb6992bc89c.zip",
+          "S3Key": "83b8c7c7f4aae9ad568d8b7c060763bfb1d31b2001c9d0e82f35f43cdb05d79c.zip",
         },
         "Description": "A function to archive logs s3 bucket from CloudWatch Logs.",
         "DurableConfig": {
@@ -318,7 +318,7 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
         },
         "FunctionVersion": {
           "Fn::GetAtt": [
-            "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BAec75a7c824dcf851a6366f012059ee0f",
+            "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BA63900b1c640acfd804cb4580093a8517",
             "Version",
           ],
         },
@@ -326,7 +326,7 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
       },
       "Type": "AWS::Lambda::Alias",
     },
-    "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BAec75a7c824dcf851a6366f012059ee0f": {
+    "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BA63900b1c640acfd804cb4580093a8517": {
       "Metadata": {
         "aws:cdk:do-not-refactor": true,
       },
