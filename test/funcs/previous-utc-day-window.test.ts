@@ -69,6 +69,7 @@ describe('getPreviousUtcDayWindow', () => {
   });
 
   it('throws when the default window is empty', () => {
+    // Spying a named export requires the module object; listUtcExportWindows is replaced for this case.
     const spy = jest.spyOn(exportWindow, 'listUtcExportWindows').mockReturnValue([]);
 
     expect(() => getPreviousUtcDayWindow(new Date('2026-07-17T13:01:00.000Z')))

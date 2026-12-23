@@ -24,17 +24,14 @@ export interface ResolvedExportSettings {
   readonly failureMode: ExportFailureModeValue;
 }
 
-const EXPORT_FIELD_END_OFFSET_DAYS = 'EndOffsetDays';
-const EXPORT_FIELD_SPAN_DAYS = 'SpanDays';
-const EXPORT_FIELD_DESTINATION_PREFIX_TEMPLATE = 'DestinationPrefixTemplate';
-const EXPORT_FIELD_FAILURE_MODE = 'FailureMode';
+const EXPORT_FIELD = Object.freeze({
+  END_OFFSET_DAYS: 'EndOffsetDays',
+  SPAN_DAYS: 'SpanDays',
+  DESTINATION_PREFIX_TEMPLATE: 'DestinationPrefixTemplate',
+  FAILURE_MODE: 'FailureMode',
+} as const);
 
-const KNOWN_EXPORT_FIELDS = new Set<string>([
-  EXPORT_FIELD_END_OFFSET_DAYS,
-  EXPORT_FIELD_SPAN_DAYS,
-  EXPORT_FIELD_DESTINATION_PREFIX_TEMPLATE,
-  EXPORT_FIELD_FAILURE_MODE,
-]);
+const KNOWN_EXPORT_FIELDS = new Set<string>(Object.values(EXPORT_FIELD));
 
 const isExportFailureMode = (value: unknown): value is ExportFailureModeValue =>
   EXPORT_FAILURE_MODES.some((mode) => mode === value);
@@ -143,19 +140,19 @@ export const resolveExportSettings = (raw: unknown): ResolvedExportSettings => {
 
   return {
     endOffsetDays: readOptionalInteger(
-      raw[EXPORT_FIELD_END_OFFSET_DAYS],
+      raw[EXPORT_FIELD.END_OFFSET_DAYS],
       'Params.Export.EndOffsetDays',
       isEndOffsetDays,
       `must be an integer greater than or equal to ${MIN_EXPORT_END_OFFSET_DAYS}.`,
     ) ?? DEFAULT_EXPORT_END_OFFSET_DAYS,
     spanDays: readOptionalInteger(
-      raw[EXPORT_FIELD_SPAN_DAYS],
+      raw[EXPORT_FIELD.SPAN_DAYS],
       'Params.Export.SpanDays',
       isSpanDays,
       `must be an integer from ${MIN_EXPORT_SPAN_DAYS} to ${MAX_EXPORT_SPAN_DAYS}.`,
     ) ?? DEFAULT_EXPORT_SPAN_DAYS,
-    destinationPrefixTemplate: readDestinationPrefixTemplate(raw[EXPORT_FIELD_DESTINATION_PREFIX_TEMPLATE])
+    destinationPrefixTemplate: readDestinationPrefixTemplate(raw[EXPORT_FIELD.DESTINATION_PREFIX_TEMPLATE])
       ?? DEFAULT_DESTINATION_PREFIX_TEMPLATE,
-    failureMode: readFailureMode(raw[EXPORT_FIELD_FAILURE_MODE]) ?? EXPORT_FAILURE_MODE_FAIL_FAST,
+    failureMode: readFailureMode(raw[EXPORT_FIELD.FAILURE_MODE]) ?? EXPORT_FAILURE_MODE_FAIL_FAST,
   };
 };

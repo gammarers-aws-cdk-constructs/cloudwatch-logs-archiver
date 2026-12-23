@@ -1,6 +1,6 @@
 {
   "name": "cloudwatch-logs-archiver",
-  "description": "An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups are selected by resource tags; the previous calendar day's logs are exported to a secure S3 bucket on a fixed schedule (13:01 UTC).",
+  "description": "An AWS CDK construct that archives tagged CloudWatch Logs to S3 every day by exporting the previous UTC calendar day on a fixed schedule (13:01 UTC).",
   "repository": {
     "type": "git",
     "url": "https://github.com/gammarers-aws-cdk-constructs/cloudwatch-logs-archiver.git"
@@ -41,8 +41,9 @@
   "devDependencies": {
     "@aws-sdk/client-cloudwatch-logs": "^3.1063.0",
     "@aws-sdk/client-resource-groups-tagging-api": "^3.1063.0",
-    "@aws/durable-execution-sdk-js": "^1.1.7",
-    "@gammarers/projen-projects": "^0.8.0",
+    "@aws/durable-execution-sdk-js": "3.0.0",
+    "@aws/durable-execution-sdk-js-testing": "^1.4.2",
+    "@gammarers/projen-projects": "^0.9.2",
     "@smithy/node-http-handler": "^4.4.0",
     "@stylistic/eslint-plugin": "^2",
     "@types/aws-lambda": "^8.10.162",
@@ -66,19 +67,24 @@
     "jsii-docgen": "^10.5.0",
     "jsii-pacmak": "^1.144.0",
     "jsii-rosetta": "6.0.x",
+    "lambda-failure-detector": "0.4.4",
+    "lambda-saturation-detector": "0.2.4",
     "projen": "^0.105.42",
-    "strict-env-resolver": "^0.8.4",
+    "resource-criteria-validator": "0.4.1",
+    "strict-env-resolver": "^0.10.3",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "6.0.x"
   },
   "peerDependencies": {
     "aws-cdk-lib": "^2.232.0",
-    "constructs": "^10.5.1"
+    "constructs": "^10.5.1",
+    "lambda-failure-detector": "^0.4.4",
+    "lambda-saturation-detector": "^0.2.4",
+    "resource-criteria-validator": "^0.4.1"
   },
   "dependencies": {
-    "lambda-failure-detector": "^0.2.3",
-    "s3-secure-bucket": "^0.7.3"
+    "s3-secure-bucket": "^0.9.4"
   },
   "keywords": [
     "archive",
@@ -154,7 +160,10 @@
           "tsconfig": "test/tsconfig.json"
         }
       ]
-    }
+    },
+    "snapshotSerializers": [
+      "@gammarers/projen-projects/lib/core/asset-hash-serializer.js"
+    ]
   },
   "types": "lib/index.d.ts",
   "jsii": {

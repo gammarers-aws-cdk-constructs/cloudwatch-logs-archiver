@@ -11,13 +11,18 @@
       "type": "build"
     },
     {
+      "name": "@aws/durable-execution-sdk-js-testing",
+      "version": "^1.4.2",
+      "type": "build"
+    },
+    {
       "name": "@aws/durable-execution-sdk-js",
-      "version": "^1.1.7",
+      "version": "3.0.0",
       "type": "build"
     },
     {
       "name": "@gammarers/projen-projects",
-      "version": "^0.8.0",
+      "version": "^0.9.2",
       "type": "build"
     },
     {
@@ -124,7 +129,7 @@
     },
     {
       "name": "strict-env-resolver",
-      "version": "^0.8.4",
+      "version": "^0.10.3",
       "type": "build"
     },
     {
@@ -152,12 +157,22 @@
     },
     {
       "name": "lambda-failure-detector",
-      "version": "^0.2.3",
-      "type": "runtime"
+      "version": "^0.4.4",
+      "type": "peer"
+    },
+    {
+      "name": "lambda-saturation-detector",
+      "version": "^0.2.4",
+      "type": "peer"
+    },
+    {
+      "name": "resource-criteria-validator",
+      "version": "^0.4.1",
+      "type": "peer"
     },
     {
       "name": "s3-secure-bucket",
-      "version": "^0.7.3",
+      "version": "^0.9.4",
       "type": "runtime"
     }
   ],

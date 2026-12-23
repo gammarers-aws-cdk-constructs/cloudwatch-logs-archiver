@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
-exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapshot: archiver 1`] = `
+exports[`CloudWatchLogsArchiveStack snapshot should match snapshot: archiver 1`] = `
 {
   "Parameters": {
     "BootstrapVersion": {
@@ -198,6 +198,40 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
               ],
             },
             {
+              "Action": "s3:*",
+              "Condition": {
+                "NumericLessThan": {
+                  "s3:TlsVersion": 1.2,
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "CloudWatchLogsArchiverLogArchiveBucketB1535338",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "CloudWatchLogsArchiverLogArchiveBucketB1535338",
+                          "Arn",
+                        ],
+                      },
+                      "/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+            {
               "Action": "s3:GetBucketAcl",
               "Condition": {
                 "ArnLike": {
@@ -275,7 +309,7 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
         ],
         "Code": {
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-us-east-1",
-          "S3Key": "bf5d028280fd6203115aedf371e6812a9ce2e95ad40a78c8160a5a33fafd4b20.zip",
+          "S3Key": "<ASSET_HASH>.zip",
         },
         "Description": "A function to archive logs s3 bucket from CloudWatch Logs.",
         "DurableConfig": {
@@ -318,7 +352,7 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
         },
         "FunctionVersion": {
           "Fn::GetAtt": [
-            "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BA791c5452b9ef65042e3da5ae2878093e",
+            "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BA0d8a1a78d568af82e94e52ecd03160eb",
             "Version",
           ],
         },
@@ -326,7 +360,7 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
       },
       "Type": "AWS::Lambda::Alias",
     },
-    "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BA791c5452b9ef65042e3da5ae2878093e": {
+    "CloudWatchLogsArchiverLogArchiveFunctionCurrentVersion15FB28BA0d8a1a78d568af82e94e52ecd03160eb": {
       "Metadata": {
         "aws:cdk:do-not-refactor": true,
       },
@@ -336,16 +370,6 @@ exports[`CloudWatchLogsArchiveStack Testing Snapshot Testing should match snapsh
         },
       },
       "Type": "AWS::Lambda::Version",
-    },
-    "CloudWatchLogsArchiverLogArchiveFunctionEventInvokeConfigAA8342E0": {
-      "Properties": {
-        "FunctionName": {
-          "Ref": "CloudWatchLogsArchiverLogArchiveFunction33F02049",
-        },
-        "MaximumRetryAttempts": 2,
-        "Qualifier": "$LATEST",
-      },
-      "Type": "AWS::Lambda::EventInvokeConfig",
     },
     "CloudWatchLogsArchiverLogArchiveScheduleB3B3ABB3": {
       "Properties": {

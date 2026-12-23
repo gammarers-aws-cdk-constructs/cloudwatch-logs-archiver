@@ -1,4 +1,4 @@
-import type { CompletionConfig } from '@aws/durable-execution-sdk-js';
+import type { ThresholdCompletionConfig } from '@aws/durable-execution-sdk-js';
 import {
   EXPORT_FAILURE_MODE_CONTINUE,
   type ExportFailureModeValue,
@@ -8,7 +8,7 @@ import {
 const MAX_FAILED_LOG_GROUPS_IN_MESSAGE = 10;
 
 /** Lets the durable map run every item no matter how many fail. */
-const CONTINUE_COMPLETION_CONFIG: CompletionConfig = { toleratedFailurePercentage: 100 };
+const CONTINUE_COMPLETION_CONFIG: ThresholdCompletionConfig = { toleratedFailurePercentage: 100 };
 
 /**
  * Inputs for {@link getExportBatchFailureMessage}.
@@ -37,7 +37,7 @@ export const hasExportBatchFailure = (failureCount: number): boolean => failureC
  * @param failureMode - Resolved `Params.Export.FailureMode`.
  * @returns `undefined` for `FAIL_FAST`, or a config that tolerates every failure for `CONTINUE`.
  */
-export const toExportCompletionConfig = (failureMode: ExportFailureModeValue): CompletionConfig | undefined => {
+export const toExportCompletionConfig = (failureMode: ExportFailureModeValue): ThresholdCompletionConfig | undefined => {
   if (failureMode === EXPORT_FAILURE_MODE_CONTINUE) {
     return CONTINUE_COMPLETION_CONFIG;
   }

@@ -435,6 +435,7 @@
             "update",
             "@aws-sdk/client-cloudwatch-logs",
             "@aws-sdk/client-resource-groups-tagging-api",
+            "@aws/durable-execution-sdk-js-testing",
             "@aws/durable-execution-sdk-js",
             "@gammarers/projen-projects",
             "@smithy/node-http-handler",
@@ -466,6 +467,8 @@
             "aws-cdk-lib",
             "constructs",
             "lambda-failure-detector",
+            "lambda-saturation-detector",
+            "resource-criteria-validator",
             "s3-secure-bucket"
           ]
         },
