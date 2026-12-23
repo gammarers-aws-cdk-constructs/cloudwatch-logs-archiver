@@ -172,7 +172,7 @@
     },
     {
       "name": "s3-secure-bucket",
-      "version": "^0.7.3",
+      "version": "^0.9.4",
       "type": "runtime"
     }
   ],

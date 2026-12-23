@@ -9,7 +9,7 @@ const project = new ProjenCdkConstructLibrary({
   description: 'An AWS CDK construct that archives tagged CloudWatch Logs to S3 every day by exporting the previous UTC calendar day on a fixed schedule (13:01 UTC).',
   keywords: ['cdk', 'aws', 'cloudwatch', 'logs', 'archive'],
   deps: [
-    's3-secure-bucket@^0.7.3',
+    's3-secure-bucket@^0.9.4',
   ],
   peerDeps: [
     'lambda-failure-detector@^0.4.4',

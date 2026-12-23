@@ -84,7 +84,7 @@
     "resource-criteria-validator": "^0.4.1"
   },
   "dependencies": {
-    "s3-secure-bucket": "^0.7.3"
+    "s3-secure-bucket": "^0.9.4"
   },
   "keywords": [
     "archive",

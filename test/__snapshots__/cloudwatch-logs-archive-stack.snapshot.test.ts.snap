@@ -198,6 +198,40 @@ exports[`CloudWatchLogsArchiveStack snapshot should match snapshot: archiver 1`]
               ],
             },
             {
+              "Action": "s3:*",
+              "Condition": {
+                "NumericLessThan": {
+                  "s3:TlsVersion": 1.2,
+                },
+              },
+              "Effect": "Deny",
+              "Principal": {
+                "AWS": "*",
+              },
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "CloudWatchLogsArchiverLogArchiveBucketB1535338",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "CloudWatchLogsArchiverLogArchiveBucketB1535338",
+                          "Arn",
+                        ],
+                      },
+                      "/*",
+                    ],
+                  ],
+                },
+              ],
+            },
+            {
               "Action": "s3:GetBucketAcl",
               "Condition": {
                 "ArnLike": {
