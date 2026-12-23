@@ -9,6 +9,7 @@ import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { LambdaFailureDetector, type LogFailureFilter } from 'lambda-failure-detector';
+import { ResourceCriteriaValidator, type ConstructResourceTagCriteria } from 'resource-criteria-validator';
 import { S3SecureBucket, S3SecureBucketType } from 's3-secure-bucket';
 import { LogArchiveFunction } from './funcs/log-archive-function';
 import {
@@ -30,17 +31,6 @@ import {
   MIN_EXPORT_END_OFFSET_DAYS,
   MIN_EXPORT_SPAN_DAYS,
 } from './settings/consts';
-
-/**
- * Tag filter used to select CloudWatch Log groups for archiving.
- * Log groups matching the given tag key and any of the values will be archived.
- */
-export interface TargetResource {
-  /** Tag key used for resource discovery. */
-  readonly tagKey: string;
-  /** Tag values matched by the scheduler target query. */
-  readonly tagValues: string[];
-}
 
 /**
  * Failure-alarm and notification settings for {@link CloudWatchLogsArchiver}.
@@ -126,7 +116,7 @@ export interface LogExportOptions {
  */
 export interface CloudWatchLogsArchiverProps {
   /** Tag filter to identify which log groups to archive daily. */
-  readonly targetResource: TargetResource;
+  readonly targetResource: ConstructResourceTagCriteria;
   /**
    * Failure alarms for Lambda errors and throttles, the export-failure log,
    * Scheduler delivery failures, and insufficient ExportedCount.
@@ -393,6 +383,10 @@ export class CloudWatchLogsArchiver extends Construct {
    */
   constructor(scope: Construct, id: string, props: CloudWatchLogsArchiverProps) {
     super(scope, id);
+
+    ResourceCriteriaValidator.assertTagCriteria(props.targetResource, {
+      propPath: 'targetResource',
+    });
 
     const exportInput = toScheduleExportInput(props.logExport);
 

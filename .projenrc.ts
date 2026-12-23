@@ -10,7 +10,11 @@ const project = new ProjenCdkConstructLibrary({
   keywords: ['cdk', 'aws', 'cloudwatch', 'logs', 'archive'],
   deps: [
     'lambda-failure-detector@^0.2.3',
+    'resource-criteria-validator@^0.4.1',
     's3-secure-bucket@^0.7.3',
+  ],
+  peerDeps: [
+    'resource-criteria-validator@^0.4.1',
   ],
   devDeps: [
     '@gammarers/projen-projects@^0.8.0',
@@ -22,6 +26,7 @@ const project = new ProjenCdkConstructLibrary({
     '@types/aws-lambda@^8.10.162',
     'aws-sdk-client-mock@^3.1.0',
     'aws-sdk-client-mock-jest@^3.1.0',
+    'resource-criteria-validator@0.4.1',
     'strict-env-resolver@^0.8.4',
   ],
 });

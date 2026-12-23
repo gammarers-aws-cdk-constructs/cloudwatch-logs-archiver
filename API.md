@@ -1135,7 +1135,7 @@ const cloudWatchLogsArchiverProps: CloudWatchLogsArchiverProps = { ... }
 
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.targetResource">targetResource</a></code> | <code><a href="#cloudwatch-logs-archiver.TargetResource">TargetResource</a></code> | Tag filter to identify which log groups to archive daily. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.targetResource">targetResource</a></code> | <code>resource-criteria-validator.ConstructResourceTagCriteria</code> | Tag filter to identify which log groups to archive daily. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.failureAlarm">failureAlarm</a></code> | <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logArchiveBucket">logArchiveBucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Existing S3 bucket that receives the exported log objects. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logExport">logExport</a></code> | <code><a href="#cloudwatch-logs-archiver.LogExportOptions">LogExportOptions</a></code> | Export window, S3 key prefix, and failure handling. |
@@ -1145,10 +1145,10 @@ const cloudWatchLogsArchiverProps: CloudWatchLogsArchiverProps = { ... }
 ##### `targetResource`<sup>Required</sup> <a name="targetResource" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.targetResource"></a>
 
 ```typescript
-public readonly targetResource: TargetResource;
+public readonly targetResource: ConstructResourceTagCriteria;
 ```
 
-- *Type:* <a href="#cloudwatch-logs-archiver.TargetResource">TargetResource</a>
+- *Type:* resource-criteria-validator.ConstructResourceTagCriteria
 
 Tag filter to identify which log groups to archive daily.
 
@@ -1222,7 +1222,7 @@ const cloudWatchLogsArchiveStackProps: CloudWatchLogsArchiveStackProps = { ... }
 
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.targetResource">targetResource</a></code> | <code><a href="#cloudwatch-logs-archiver.TargetResource">TargetResource</a></code> | Tag filter to identify which log groups to archive daily. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.targetResource">targetResource</a></code> | <code>resource-criteria-validator.ConstructResourceTagCriteria</code> | Tag filter to identify which log groups to archive daily. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.failureAlarm">failureAlarm</a></code> | <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logArchiveBucket">logArchiveBucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Existing S3 bucket that receives the exported log objects. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logExport">logExport</a></code> | <code><a href="#cloudwatch-logs-archiver.LogExportOptions">LogExportOptions</a></code> | Export window, S3 key prefix, and failure handling. |
@@ -1244,10 +1244,10 @@ const cloudWatchLogsArchiveStackProps: CloudWatchLogsArchiveStackProps = { ... }
 ##### `targetResource`<sup>Required</sup> <a name="targetResource" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.targetResource"></a>
 
 ```typescript
-public readonly targetResource: TargetResource;
+public readonly targetResource: ConstructResourceTagCriteria;
 ```
 
-- *Type:* <a href="#cloudwatch-logs-archiver.TargetResource">TargetResource</a>
+- *Type:* resource-criteria-validator.ConstructResourceTagCriteria
 
 Tag filter to identify which log groups to archive daily.
 
@@ -1709,53 +1709,6 @@ public readonly spanDays: number;
 Number of UTC calendar days to export, ending on the day selected by `endOffsetDays`.
 
 Must be an integer from 1 to 31.
-
----
-
-### TargetResource <a name="TargetResource" id="cloudwatch-logs-archiver.TargetResource"></a>
-
-Tag filter used to select CloudWatch Log groups for archiving.
-
-Log groups matching the given tag key and any of the values will be archived.
-
-#### Initializer <a name="Initializer" id="cloudwatch-logs-archiver.TargetResource.Initializer"></a>
-
-```typescript
-import { TargetResource } from 'cloudwatch-logs-archiver'
-
-const targetResource: TargetResource = { ... }
-```
-
-#### Properties <a name="Properties" id="Properties"></a>
-
-| **Name** | **Type** | **Description** |
-| --- | --- | --- |
-| <code><a href="#cloudwatch-logs-archiver.TargetResource.property.tagKey">tagKey</a></code> | <code>string</code> | Tag key used for resource discovery. |
-| <code><a href="#cloudwatch-logs-archiver.TargetResource.property.tagValues">tagValues</a></code> | <code>string[]</code> | Tag values matched by the scheduler target query. |
-
----
-
-##### `tagKey`<sup>Required</sup> <a name="tagKey" id="cloudwatch-logs-archiver.TargetResource.property.tagKey"></a>
-
-```typescript
-public readonly tagKey: string;
-```
-
-- *Type:* string
-
-Tag key used for resource discovery.
-
----
-
-##### `tagValues`<sup>Required</sup> <a name="tagValues" id="cloudwatch-logs-archiver.TargetResource.property.tagValues"></a>
-
-```typescript
-public readonly tagValues: string[];
-```
-
-- *Type:* string[]
-
-Tag values matched by the scheduler target query.
 
 ---
 

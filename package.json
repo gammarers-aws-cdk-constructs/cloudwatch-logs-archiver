@@ -68,6 +68,7 @@
     "jsii-pacmak": "^1.144.0",
     "jsii-rosetta": "6.0.x",
     "projen": "^0.105.42",
+    "resource-criteria-validator": "0.4.1",
     "strict-env-resolver": "^0.8.4",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
@@ -75,10 +76,12 @@
   },
   "peerDependencies": {
     "aws-cdk-lib": "^2.232.0",
-    "constructs": "^10.5.1"
+    "constructs": "^10.5.1",
+    "resource-criteria-validator": "^0.4.1"
   },
   "dependencies": {
     "lambda-failure-detector": "^0.2.3",
+    "resource-criteria-validator": "^0.4.1",
     "s3-secure-bucket": "^0.7.3"
   },
   "keywords": [

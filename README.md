@@ -93,7 +93,7 @@ app.synth();
 
 Deploy checklist:
 
-1. Install this package and peers (`aws-cdk-lib`, `constructs`) in your CDK app.
+1. Install this package and peers (`aws-cdk-lib`, `constructs`, `resource-criteria-validator`) in your CDK app.
 2. Tag the CloudWatch Log groups to archive (for example `DailyLogExport` = `Yes`) before the first schedule run. When you pass `logArchiveBucket`, that bucket must already allow CloudWatch Logs export tasks.
 3. From the CDK app: `npx cdk deploy CloudWatchLogsArchiveStack`
 
@@ -188,7 +188,7 @@ For one-time or ad-hoc exports (for example a historical date range), see [AWS C
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `targetResource` | `TargetResource` | Tag filter to identify which log groups to archive daily. |
+| `targetResource` | `ConstructResourceTagCriteria` | Tag filter to identify which log groups to archive daily. |
 | `failureAlarm` | `FailureAlarmOptions` | Optional failure alarms. Created when `enabled` is true or `notificationTopic` is set. |
 | `logExport` | `LogExportOptions` | Optional UTC window, S3 prefix, and failure mode. Omitted properties keep the previous UTC day, one day, `{logGroup}/{yyyy}/{mm}/{dd}/`, and `FAIL_FAST`. |
 | `logArchiveBucket` | `s3.IBucket` | Existing bucket that receives exported objects. Omit to create a new `CLOUD_WATCH_LOG_ARCHIVE_BUCKET`. The construct does not change the bucket policy. |
@@ -199,7 +199,7 @@ Inherits standard [`StackProps`](https://docs.aws.amazon.com/cdk/api/v2/docs/aws
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `targetResource` | `TargetResource` | Tag filter passed through to `CloudWatchLogsArchiver`. |
+| `targetResource` | `ConstructResourceTagCriteria` | Tag filter passed through to `CloudWatchLogsArchiver`. |
 | `failureAlarm` | `FailureAlarmOptions` | Passed through to `CloudWatchLogsArchiver`. |
 | `logExport` | `LogExportOptions` | Passed through to `CloudWatchLogsArchiver`. |
 | `logArchiveBucket` | `s3.IBucket` | Passed through to `CloudWatchLogsArchiver`. |
@@ -212,12 +212,14 @@ Inherits standard [`StackProps`](https://docs.aws.amazon.com/cdk/api/v2/docs/aws
 | `notificationTopic` | `sns.ITopic` | Existing SNS topic for failure ALARM-state notifications. Specifying a topic also enables failure alarms. The construct never creates a topic. |
 | `minExportedCount` | `number` | Minimum `ExportedCount` expected per daily run (default `1`). The alarm fires below this value, or when no datapoint is emitted. Set to `0` to alarm only when the metric is missing. |
 
-### `TargetResource`
+### `ConstructResourceTagCriteria`
+
+From [`resource-criteria-validator`](https://www.npmjs.com/package/resource-criteria-validator). Synthesis rejects a blank key or value, a key that starts with `aws:`, and text that AWS tags do not allow.
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `tagKey` | `string` | Tag key used for discovery (e.g. `"DailyLogExport"`, `"Environment"`). |
-| `tagValues` | `string[]` | Tag values to match; log groups with any of these values are included (e.g. `['Yes']`). |
+| `tagValues` | `string[]` | Tag values to match; log groups with any of these values are included (e.g. `['Yes']`). At least one value is required. |
 
 ### `LogExportOptions`
 
@@ -244,6 +246,7 @@ See [API.md](API.md).
 - **Node.js** >= 20.0.0
 - **AWS CDK** (peer): `aws-cdk-lib` ^2.232.0
 - **Constructs** (peer): `constructs` ^10.5.1
+- **resource-criteria-validator** (peer): `^0.4.1`
 
 ## Notes
 

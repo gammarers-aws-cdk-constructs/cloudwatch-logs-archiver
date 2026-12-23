@@ -460,6 +460,7 @@
             "jsii-rosetta",
             "jsii",
             "projen",
+            "resource-criteria-validator",
             "strict-env-resolver",
             "ts-jest",
             "ts-node",

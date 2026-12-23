@@ -9,7 +9,6 @@ export {
   ExportFailureMode,
   type FailureAlarmOptions,
   type LogExportOptions,
-  type TargetResource,
 } from './cloudwatch-logs-archiver';
 export {
   CloudWatchLogsArchiveStack,
