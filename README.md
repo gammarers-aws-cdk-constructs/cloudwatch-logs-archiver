@@ -19,12 +19,11 @@ An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups a
 - **Serial exports** – Processes one log group at a time so the account/region export quota is respected.
 - **Choosable partial-failure handling** – By default a run stops at the first log group that fails. Set `logExport.failureMode` to `ExportFailureMode.CONTINUE` to export the remaining log groups first. Either way the run fails and names the failed log groups.
 - **Secure bucket** – By default, an S3 bucket from [`s3-secure-bucket`](https://www.npmjs.com/package/s3-secure-bucket) (`CLOUD_WATCH_LOG_ARCHIVE_BUCKET`) with a resource policy allowing CloudWatch Logs export tasks to deliver data. Pass `logArchiveBucket` to export to an existing archive bucket or an organization-shared bucket instead.
-- **Versioned invocation** – Lambda alias `live` is used as the scheduler target for stable, versioned deployments.
 - **Failure detection and notification** – Optional CloudWatch Alarms on Lambda errors and throttles, the export-failure log, EventBridge Scheduler target errors / dropped invocations, and insufficient `ExportedCount`. Enable with `failureAlarm.enabled`, and pass an existing SNS topic as `failureAlarm.notificationTopic` to receive notifications (the construct never creates a topic).
 
 ## How it works
 
-1. **Schedule** – EventBridge Scheduler invokes the Lambda alias daily at **13:01 UTC** with `Params.TagKey`, `Params.TagValues`, and, when you set `logExport`, `Params.Export`.
+1. **Schedule** – EventBridge Scheduler invokes the Lambda alias `live` daily at **13:01 UTC** with `Params.TagKey`, `Params.TagValues`, and, when you set `logExport`, `Params.Export`.
 2. **Discovery** – The Lambda resolves matching CloudWatch Log groups via the Resource Groups Tagging API.
 3. **Export** – For each log group (one at a time), it calls `CreateExportTask` once per UTC day in the window (default: the previous UTC calendar day, oldest day first) and waits on `DescribeExportTasks` until completion. Objects go to the bucket created by the construct, or to `logArchiveBucket` when you pass one.
 4. **Retries** – `LimitExceededException` triggers a Durable wait and another create attempt; a `FAILED` task status is retried once.
@@ -113,10 +112,10 @@ new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
 To receive failure notifications, pass an existing SNS topic. The construct does not create a topic. To create the alarms without a topic, set `failureAlarm.enabled` to `true` and omit `notificationTopic`.
 
 ```typescript
+import { Topic } from 'aws-cdk-lib/aws-sns';
 import { CloudWatchLogsArchiver } from 'cloudwatch-logs-archiver';
-import * as sns from 'aws-cdk-lib/aws-sns';
 
-const failureAlarmTopic = new sns.Topic(this, 'ArchiverFailureAlarmTopic');
+const failureAlarmTopic = new Topic(this, 'ArchiverFailureAlarmTopic');
 
 new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
   targetResource: {
