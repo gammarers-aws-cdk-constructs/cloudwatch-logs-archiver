@@ -28,7 +28,8 @@ export class CloudWatchLogsArchiveStack extends Stack {
 
     new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
       targetResource: props.targetResource,
-      failureAlarm: props.failureAlarm,
+      failureDetection: props.failureDetection,
+      saturationDetection: props.saturationDetection,
       logExport: props.logExport,
       logArchiveBucket: props.logArchiveBucket,
     });

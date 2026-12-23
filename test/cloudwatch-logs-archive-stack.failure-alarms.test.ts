@@ -13,7 +13,7 @@ describe('CloudWatchLogsArchiveStack with failure alarms enabled', () => {
       tagKey: 'DailyLogExport',
       tagValues: ['Yes'],
     },
-    failureAlarm: {
+    failureDetection: {
       enabled: true,
     },
   });

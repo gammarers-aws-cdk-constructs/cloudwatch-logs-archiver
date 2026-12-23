@@ -7,7 +7,8 @@ export {
   CloudWatchLogsArchiver,
   type CloudWatchLogsArchiverProps,
   ExportFailureMode,
-  type FailureAlarmOptions,
+  type CloudWatchLogsArchiverFailureDetectionProps,
+  type CloudWatchLogsArchiverSaturationDetectionProps,
   type LogExportOptions,
 } from './cloudwatch-logs-archiver';
 export {

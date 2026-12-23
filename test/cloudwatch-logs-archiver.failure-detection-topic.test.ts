@@ -3,7 +3,7 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { CloudWatchLogsArchiver } from '../src';
 
-describe('CloudWatchLogsArchiver with failure alarm notification topic', () => {
+describe('CloudWatchLogsArchiver with failure detection alarm topic', () => {
   const app = new App();
   const stack = new Stack(app, 'CloudWatchLogsArchiveStackWithTopic', {
     env: {
@@ -17,8 +17,8 @@ describe('CloudWatchLogsArchiver with failure alarm notification topic', () => {
       tagKey: 'DailyLogExport',
       tagValues: ['Yes'],
     },
-    failureAlarm: {
-      notificationTopic: existingTopic,
+    failureDetection: {
+      alarmTopic: existingTopic,
       minExportedCount: 3,
     },
   });

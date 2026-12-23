@@ -459,15 +459,16 @@
             "jsii-pacmak",
             "jsii-rosetta",
             "jsii",
-            "lambda-failure-detector",
             "projen",
-            "resource-criteria-validator",
             "strict-env-resolver",
             "ts-jest",
             "ts-node",
             "typescript",
             "aws-cdk-lib",
             "constructs",
+            "lambda-failure-detector",
+            "lambda-saturation-detector",
+            "resource-criteria-validator",
             "s3-secure-bucket"
           ]
         },

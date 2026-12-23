@@ -19,7 +19,8 @@ An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups a
 - **Serial exports** – Processes one log group at a time so the account/region export quota is respected.
 - **Choosable partial-failure handling** – By default a run stops at the first log group that fails. Set `logExport.failureMode` to `ExportFailureMode.CONTINUE` to export the remaining log groups first. Either way the run fails and names the failed log groups.
 - **Secure bucket** – By default, an S3 bucket from [`s3-secure-bucket`](https://www.npmjs.com/package/s3-secure-bucket) (`CLOUD_WATCH_LOG_ARCHIVE_BUCKET`) with a resource policy allowing CloudWatch Logs export tasks to deliver data. Pass `logArchiveBucket` to export to an existing archive bucket or an organization-shared bucket instead.
-- **Failure detection and notification** – Optional CloudWatch Alarms on Lambda errors and throttles, the export-failure log, EventBridge Scheduler target errors / dropped invocations, and insufficient `ExportedCount`. Enable with `failureAlarm.enabled`, and pass an existing SNS topic as `failureAlarm.notificationTopic` to receive notifications (the construct never creates a topic).
+- **Failure detection and notification** – Optional CloudWatch Alarms on Lambda errors and throttles, the export-failure log, EventBridge Scheduler target errors / dropped invocations, and insufficient `ExportedCount`. Off by default. Enable with `failureDetection.enabled`, or by passing an existing SNS topic as `failureDetection.alarmTopic`. The construct never creates a topic.
+- **Saturation detection** – Optional p95 and p99 Duration alarms when the archive Lambda nears its 15-minute timeout. Off by default. Created only when `saturationDetection.enabled` is `true`. Pass an existing SNS topic as `saturationDetection.alarmTopic` to receive notifications (the construct never creates a topic).
 
 ## How it works
 
@@ -28,7 +29,7 @@ An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups a
 3. **Export** – For each log group (one at a time), it calls `CreateExportTask` once per UTC day in the window (default: the previous UTC calendar day, oldest day first) and waits on `DescribeExportTasks` until completion. Objects go to the bucket created by the construct, or to `logArchiveBucket` when you pass one.
 4. **Retries** – `LimitExceededException` triggers a Durable wait and another create attempt; a `FAILED` task status is retried once.
 5. **Partial failure** – A log group fails when its export task is still `FAILED` after that retry. With `ExportFailureMode.FAIL_FAST` (default) the run stops there, and later log groups are not exported until the next run. With `ExportFailureMode.CONTINUE` the remaining log groups are still exported.
-6. **Notify on failure** – If any export fails, the Lambda throws. The error message lists up to ten failed log group names and, after a `FAIL_FAST` stop, how many log groups were not attempted. The structured `ERROR` log lists every failed log group in `failedLogGroups`. `ExportedCount` counts only successful log groups. When failure alarms are enabled (`failureAlarm.enabled` or `failureAlarm.notificationTopic`), CloudWatch Alarms fire on Lambda errors and throttles, that export-failure log, Scheduler delivery failures, and insufficient `ExportedCount`. Notifications are sent only when you pass an existing SNS topic. A successful run does not send a notification.
+6. **Notify on failure** – If any export fails, the Lambda throws. The error message lists up to ten failed log group names and, after a `FAIL_FAST` stop, how many log groups were not attempted. The structured `ERROR` log lists every failed log group in `failedLogGroups`. `ExportedCount` counts only successful log groups. When failure alarms are enabled (`failureDetection.enabled` or `failureDetection.alarmTopic`), CloudWatch Alarms fire on Lambda errors and throttles, that export-failure log, Scheduler delivery failures, and insufficient `ExportedCount`. When saturation detection is enabled (`saturationDetection.enabled`), p95 and p99 Duration alarms fire as an invocation segment nears the 15-minute function timeout. Those Duration alarms watch each invocation segment that is not suspended on a durable wait; they do not measure the durable `executionTimeout`. Notifications are sent only when you pass an existing SNS topic. A successful run does not send a notification.
 
 Log groups that do not match `targetResource` are not exported and do not raise a failure. A run that matches zero groups succeeds and emits `ExportedCount` 0. With failure alarms enabled, that 0 is below the default `minExportedCount` of 1, so the `ExportedCount` alarm fires.
 
@@ -92,7 +93,7 @@ app.synth();
 
 Deploy checklist:
 
-1. Install this package and peers (`aws-cdk-lib`, `constructs`, `lambda-failure-detector`, `resource-criteria-validator`) in your CDK app.
+1. Install this package and peers (`aws-cdk-lib`, `constructs`, `lambda-failure-detector`, `lambda-saturation-detector`, `resource-criteria-validator`) in your CDK app.
 2. Tag the CloudWatch Log groups to archive (for example `DailyLogExport` = `Yes`) before the first schedule run. When you pass `logArchiveBucket`, that bucket must already allow CloudWatch Logs export tasks.
 3. From the CDK app: `npx cdk deploy CloudWatchLogsArchiveStack`
 
@@ -109,7 +110,9 @@ new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
 });
 ```
 
-To receive failure notifications, pass an existing SNS topic. The construct does not create a topic. To create the alarms without a topic, set `failureAlarm.enabled` to `true` and omit `notificationTopic`.
+### Failure detection
+
+Failure detection is off by default. Alarms are created when `failureDetection.enabled` is `true`, or when you pass `failureDetection.alarmTopic`. The construct does not create a topic. Omit `alarmTopic` to create the alarms without an SNS action.
 
 ```typescript
 import { Topic } from 'aws-cdk-lib/aws-sns';
@@ -122,8 +125,46 @@ new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
     tagKey: 'DailyLogExport',
     tagValues: ['Yes'],
   },
-  failureAlarm: {
-    notificationTopic: failureAlarmTopic,
+  failureDetection: {
+    alarmTopic: failureAlarmTopic,
+  },
+});
+```
+
+To create the failure alarms without a topic:
+
+```typescript
+new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
+  targetResource: {
+    tagKey: 'DailyLogExport',
+    tagValues: ['Yes'],
+  },
+  failureDetection: {
+    enabled: true,
+  },
+});
+```
+
+### Saturation detection
+
+Saturation detection is off by default. Duration alarms are created only when `saturationDetection.enabled` is `true`. The construct does not create a topic. Omit `alarmTopic` to create the alarms without an SNS action.
+
+The p95 alarm threshold is 80% of the 15-minute function timeout (720,000 ms). The p99 alarm threshold is 90% of that timeout (810,000 ms). Those Duration alarms watch each invocation segment that is not suspended on a durable wait; they do not measure the durable `executionTimeout`.
+
+```typescript
+import { Topic } from 'aws-cdk-lib/aws-sns';
+import { CloudWatchLogsArchiver } from 'cloudwatch-logs-archiver';
+
+const saturationAlarmTopic = new Topic(this, 'ArchiverSaturationAlarmTopic');
+
+new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
+  targetResource: {
+    tagKey: 'DailyLogExport',
+    tagValues: ['Yes'],
+  },
+  saturationDetection: {
+    enabled: true,
+    alarmTopic: saturationAlarmTopic,
   },
 });
 ```
@@ -188,7 +229,8 @@ For one-time or ad-hoc exports (for example a historical date range), see [AWS C
 | Option | Type | Description |
 |--------|------|-------------|
 | `targetResource` | `ConstructResourceTagCriteria` | Tag filter to identify which log groups to archive daily. |
-| `failureAlarm` | `FailureAlarmOptions` | Optional failure alarms. Created when `enabled` is true or `notificationTopic` is set. |
+| `failureDetection` | `CloudWatchLogsArchiverFailureDetectionProps` | Optional failure alarms. Created when `enabled` is true or `alarmTopic` is set. |
+| `saturationDetection` | `CloudWatchLogsArchiverSaturationDetectionProps` | Optional Duration saturation alarms. Created only when `enabled` is true. |
 | `logExport` | `LogExportOptions` | Optional UTC window, S3 prefix, and failure mode. Omitted properties keep the previous UTC day, one day, `{logGroup}/{yyyy}/{mm}/{dd}/`, and `FAIL_FAST`. |
 | `logArchiveBucket` | `s3.IBucket` | Existing bucket that receives exported objects. Omit to create a new `CLOUD_WATCH_LOG_ARCHIVE_BUCKET`. The construct does not change the bucket policy. |
 
@@ -199,17 +241,25 @@ Inherits standard [`StackProps`](https://docs.aws.amazon.com/cdk/api/v2/docs/aws
 | Option | Type | Description |
 |--------|------|-------------|
 | `targetResource` | `ConstructResourceTagCriteria` | Tag filter passed through to `CloudWatchLogsArchiver`. |
-| `failureAlarm` | `FailureAlarmOptions` | Passed through to `CloudWatchLogsArchiver`. |
+| `failureDetection` | `CloudWatchLogsArchiverFailureDetectionProps` | Passed through to `CloudWatchLogsArchiver`. |
+| `saturationDetection` | `CloudWatchLogsArchiverSaturationDetectionProps` | Passed through to `CloudWatchLogsArchiver`. |
 | `logExport` | `LogExportOptions` | Passed through to `CloudWatchLogsArchiver`. |
 | `logArchiveBucket` | `s3.IBucket` | Passed through to `CloudWatchLogsArchiver`. |
 
-### `FailureAlarmOptions`
+### `CloudWatchLogsArchiverFailureDetectionProps`
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `enabled` | `boolean` | When `true`, create failure CloudWatch Alarms even without a topic (default `false`). Implied when `notificationTopic` is set. |
-| `notificationTopic` | `sns.ITopic` | Existing SNS topic for failure ALARM-state notifications. Specifying a topic also enables failure alarms. The construct never creates a topic. |
+| `enabled` | `boolean` | When `true`, create failure CloudWatch Alarms even without a topic (default `false`). Implied when `alarmTopic` is set. |
+| `alarmTopic` | `sns.ITopic` | Existing SNS topic for failure ALARM-state notifications. Specifying a topic also enables failure alarms. The construct never creates a topic. |
 | `minExportedCount` | `number` | Minimum `ExportedCount` expected per daily run (default `1`). The alarm fires below this value, or when no datapoint is emitted. Set to `0` to alarm only when the metric is missing. |
+
+### `CloudWatchLogsArchiverSaturationDetectionProps`
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `enabled` | `boolean` | When `true`, create p95 and p99 Duration alarms (default `false`). |
+| `alarmTopic` | `sns.ITopic` | Existing SNS topic for saturation ALARM-state notifications. The construct never creates a topic. |
 
 ### `ConstructResourceTagCriteria`
 
@@ -246,6 +296,7 @@ See [API.md](API.md).
 - **AWS CDK** (peer): `aws-cdk-lib` ^2.232.0
 - **Constructs** (peer): `constructs` ^10.5.1
 - **lambda-failure-detector** (peer): `^0.4.4`
+- **lambda-saturation-detector** (peer): `^0.2.4`
 - **resource-criteria-validator** (peer): `^0.4.1`
 
 ## Notes
@@ -259,7 +310,7 @@ See [API.md](API.md).
 
 - **Where to look** – The construct creates a Lambda log group with 90-day retention. A failed first create deletes it with the rollback. After a successful create, stack deletion and replacement retain the log group. Export failures are an `ERROR` log whose message starts with `Log archiver completed with export failures` and includes `failedLogGroups`.
 - **Nothing is exported** – Confirm the log groups have `targetResource.tagKey` set to one of `tagValues`. Groups that do not match are skipped. A run with no matches still succeeds and logs `ExportedCount` 0.
-- **No notification** – Alarms are not created unless `failureAlarm.enabled` is true or `failureAlarm.notificationTopic` is set. Alarms without a topic do not publish to SNS. A successful run does not notify.
+- **No notification** – Failure alarms are not created unless `failureDetection.enabled` is true or `failureDetection.alarmTopic` is set. Saturation alarms are not created unless `saturationDetection.enabled` is true. Alarms without a topic do not publish to SNS. A successful run does not notify.
 
 ## License
 

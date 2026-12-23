@@ -124,17 +124,7 @@
       "type": "build"
     },
     {
-      "name": "lambda-failure-detector",
-      "version": "0.4.4",
-      "type": "build"
-    },
-    {
       "name": "projen",
-      "type": "build"
-    },
-    {
-      "name": "resource-criteria-validator",
-      "version": "0.4.1",
       "type": "build"
     },
     {
@@ -171,19 +161,14 @@
       "type": "peer"
     },
     {
-      "name": "resource-criteria-validator",
-      "version": "^0.4.1",
+      "name": "lambda-saturation-detector",
+      "version": "^0.2.4",
       "type": "peer"
     },
     {
-      "name": "lambda-failure-detector",
-      "version": "^0.4.4",
-      "type": "runtime"
-    },
-    {
       "name": "resource-criteria-validator",
       "version": "^0.4.1",
-      "type": "runtime"
+      "type": "peer"
     },
     {
       "name": "s3-secure-bucket",

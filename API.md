@@ -15,7 +15,8 @@ Pass {@link CloudWatchLogsArchiverProps.logArchiveBucket} to export to an existi
 By default each run exports the previous UTC calendar day and stops at the first failed log group.
 {@link LogExportOptions} can change that window, the S3 key prefix, and whether later groups are still exported.
 Optional failure alarms cover Lambda errors and throttles, the export-failure log, Scheduler delivery failures,
-and insufficient ExportedCount. Pass an existing SNS topic to receive notifications.
+and insufficient ExportedCount. Optional saturation alarms watch Duration as the function nears its timeout.
+Pass an existing SNS topic to receive notifications.
 
 #### Initializers <a name="Initializers" id="cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer"></a>
 
@@ -29,7 +30,7 @@ new CloudWatchLogsArchiver(scope: Construct, id: string, props: CloudWatchLogsAr
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.scope">scope</a></code> | <code>constructs.Construct</code> | - Parent construct (e.g. Stack). |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.id">id</a></code> | <code>string</code> | - Construct ID. |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.props">props</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps">CloudWatchLogsArchiverProps</a></code> | - Tag filter for target log groups, plus optional archive bucket, export window, and failure alarms. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.props">props</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps">CloudWatchLogsArchiverProps</a></code> | - Tag filter for target log groups, plus optional archive bucket, export window, failure detection, and saturation detection. |
 
 ---
 
@@ -53,7 +54,7 @@ Construct ID.
 
 - *Type:* <a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps">CloudWatchLogsArchiverProps</a>
 
-Tag filter for target log groups, plus optional archive bucket, export window, and failure alarms.
+Tag filter for target log groups, plus optional archive bucket, export window, failure detection, and saturation detection.
 
 ---
 
@@ -1119,6 +1120,80 @@ Whether termination protection is enabled for this stack.
 
 ## Structs <a name="Structs" id="Structs"></a>
 
+### CloudWatchLogsArchiverFailureDetectionProps <a name="CloudWatchLogsArchiverFailureDetectionProps" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps"></a>
+
+Failure-detection and notification settings for {@link CloudWatchLogsArchiver}.
+
+Creates CloudWatch Alarms for Lambda errors and throttles, the export-failure log,
+Scheduler delivery failures, and insufficient ExportedCount.
+The construct never creates an SNS topic; pass {@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic}
+to receive ALARM-state notifications.
+
+#### Initializer <a name="Initializer" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.Initializer"></a>
+
+```typescript
+import { CloudWatchLogsArchiverFailureDetectionProps } from 'cloudwatch-logs-archiver'
+
+const cloudWatchLogsArchiverFailureDetectionProps: CloudWatchLogsArchiverFailureDetectionProps = { ... }
+```
+
+#### Properties <a name="Properties" id="Properties"></a>
+
+| **Name** | **Type** | **Description** |
+| --- | --- | --- |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.alarmTopic">alarmTopic</a></code> | <code>aws-cdk-lib.aws_sns.ITopic</code> | Existing SNS topic that receives failure ALARM-state notifications. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.enabled">enabled</a></code> | <code>boolean</code> | When `true`, failure CloudWatch Alarms are created even without a notification topic. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.minExportedCount">minExportedCount</a></code> | <code>number</code> | Minimum successful export count expected per daily run. |
+
+---
+
+##### `alarmTopic`<sup>Optional</sup> <a name="alarmTopic" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.alarmTopic"></a>
+
+```typescript
+public readonly alarmTopic: ITopic;
+```
+
+- *Type:* aws-cdk-lib.aws_sns.ITopic
+- *Default:* no SNS notification
+
+Existing SNS topic that receives failure ALARM-state notifications.
+
+Specifying a topic also enables failure-alarm creation.
+
+---
+
+##### `enabled`<sup>Optional</sup> <a name="enabled" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.enabled"></a>
+
+```typescript
+public readonly enabled: boolean;
+```
+
+- *Type:* boolean
+- *Default:* false
+
+When `true`, failure CloudWatch Alarms are created even without a notification topic.
+
+Specifying {@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic} also enables failure alarms.
+
+---
+
+##### `minExportedCount`<sup>Optional</sup> <a name="minExportedCount" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.minExportedCount"></a>
+
+```typescript
+public readonly minExportedCount: number;
+```
+
+- *Type:* number
+- *Default:* 1
+
+Minimum successful export count expected per daily run.
+
+The ExportedCount alarm fires when the metric is below this value, or when no
+datapoint is emitted (the run did not complete).
+Set to `0` to alarm only when the metric is missing.
+
+---
+
 ### CloudWatchLogsArchiverProps <a name="CloudWatchLogsArchiverProps" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverProps"></a>
 
 Props for creating a {@link CloudWatchLogsArchiver} construct.
@@ -1136,9 +1211,10 @@ const cloudWatchLogsArchiverProps: CloudWatchLogsArchiverProps = { ... }
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.targetResource">targetResource</a></code> | <code>resource-criteria-validator.ConstructResourceTagCriteria</code> | Tag filter to identify which log groups to archive daily. |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.failureAlarm">failureAlarm</a></code> | <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.failureDetection">failureDetection</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps">CloudWatchLogsArchiverFailureDetectionProps</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logArchiveBucket">logArchiveBucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Existing S3 bucket that receives the exported log objects. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logExport">logExport</a></code> | <code><a href="#cloudwatch-logs-archiver.LogExportOptions">LogExportOptions</a></code> | Export window, S3 key prefix, and failure handling. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.saturationDetection">saturationDetection</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps">CloudWatchLogsArchiverSaturationDetectionProps</a></code> | Duration saturation alarms for the archive Lambda. |
 
 ---
 
@@ -1154,19 +1230,19 @@ Tag filter to identify which log groups to archive daily.
 
 ---
 
-##### `failureAlarm`<sup>Optional</sup> <a name="failureAlarm" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.failureAlarm"></a>
+##### `failureDetection`<sup>Optional</sup> <a name="failureDetection" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.failureDetection"></a>
 
 ```typescript
-public readonly failureAlarm: FailureAlarmOptions;
+public readonly failureDetection: CloudWatchLogsArchiverFailureDetectionProps;
 ```
 
-- *Type:* <a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a>
+- *Type:* <a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps">CloudWatchLogsArchiverFailureDetectionProps</a>
 - *Default:* failure alarms are not created
 
 Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount.
 
 Omit to skip alarm creation. Alarms are created when `enabled` is true or
-{@link FailureAlarmOptions.notificationTopic} is set.
+{@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic} is set.
 
 ---
 
@@ -1204,6 +1280,74 @@ Omit to export the previous UTC day under
 
 ---
 
+##### `saturationDetection`<sup>Optional</sup> <a name="saturationDetection" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.saturationDetection"></a>
+
+```typescript
+public readonly saturationDetection: CloudWatchLogsArchiverSaturationDetectionProps;
+```
+
+- *Type:* <a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps">CloudWatchLogsArchiverSaturationDetectionProps</a>
+- *Default:* saturation alarms are not created
+
+Duration saturation alarms for the archive Lambda.
+
+Created only when `enabled` is true. The Duration alarms watch each invocation
+segment that is not suspended on a durable wait; they do not measure the durable
+`executionTimeout`.
+
+---
+
+### CloudWatchLogsArchiverSaturationDetectionProps <a name="CloudWatchLogsArchiverSaturationDetectionProps" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps"></a>
+
+Saturation-detection settings for {@link CloudWatchLogsArchiver}.
+
+Creates p95 and p99 Duration alarms when the archive Lambda nears its timeout.
+The construct never creates an SNS topic; pass {@link CloudWatchLogsArchiverSaturationDetectionProps.alarmTopic}
+to receive ALARM-state notifications.
+
+#### Initializer <a name="Initializer" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps.Initializer"></a>
+
+```typescript
+import { CloudWatchLogsArchiverSaturationDetectionProps } from 'cloudwatch-logs-archiver'
+
+const cloudWatchLogsArchiverSaturationDetectionProps: CloudWatchLogsArchiverSaturationDetectionProps = { ... }
+```
+
+#### Properties <a name="Properties" id="Properties"></a>
+
+| **Name** | **Type** | **Description** |
+| --- | --- | --- |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps.property.alarmTopic">alarmTopic</a></code> | <code>aws-cdk-lib.aws_sns.ITopic</code> | Existing SNS topic that receives saturation ALARM-state notifications. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps.property.enabled">enabled</a></code> | <code>boolean</code> | When `true`, Duration saturation alarms are created. |
+
+---
+
+##### `alarmTopic`<sup>Optional</sup> <a name="alarmTopic" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps.property.alarmTopic"></a>
+
+```typescript
+public readonly alarmTopic: ITopic;
+```
+
+- *Type:* aws-cdk-lib.aws_sns.ITopic
+- *Default:* no SNS notification
+
+Existing SNS topic that receives saturation ALARM-state notifications.
+
+---
+
+##### `enabled`<sup>Optional</sup> <a name="enabled" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps.property.enabled"></a>
+
+```typescript
+public readonly enabled: boolean;
+```
+
+- *Type:* boolean
+- *Default:* false
+
+When `true`, Duration saturation alarms are created.
+
+---
+
 ### CloudWatchLogsArchiveStackProps <a name="CloudWatchLogsArchiveStackProps" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps"></a>
 
 Props for the {@link CloudWatchLogsArchiveStack}.
@@ -1223,9 +1367,10 @@ const cloudWatchLogsArchiveStackProps: CloudWatchLogsArchiveStackProps = { ... }
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.targetResource">targetResource</a></code> | <code>resource-criteria-validator.ConstructResourceTagCriteria</code> | Tag filter to identify which log groups to archive daily. |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.failureAlarm">failureAlarm</a></code> | <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.failureDetection">failureDetection</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps">CloudWatchLogsArchiverFailureDetectionProps</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logArchiveBucket">logArchiveBucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Existing S3 bucket that receives the exported log objects. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logExport">logExport</a></code> | <code><a href="#cloudwatch-logs-archiver.LogExportOptions">LogExportOptions</a></code> | Export window, S3 key prefix, and failure handling. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.saturationDetection">saturationDetection</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps">CloudWatchLogsArchiverSaturationDetectionProps</a></code> | Duration saturation alarms for the archive Lambda. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.analyticsReporting">analyticsReporting</a></code> | <code>boolean</code> | Include runtime versioning information in this Stack. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.crossRegionReferences">crossRegionReferences</a></code> | <code>boolean</code> | Enable this flag to allow native cross region stack references. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.description">description</a></code> | <code>string</code> | A description of the stack. |
@@ -1253,19 +1398,19 @@ Tag filter to identify which log groups to archive daily.
 
 ---
 
-##### `failureAlarm`<sup>Optional</sup> <a name="failureAlarm" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.failureAlarm"></a>
+##### `failureDetection`<sup>Optional</sup> <a name="failureDetection" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.failureDetection"></a>
 
 ```typescript
-public readonly failureAlarm: FailureAlarmOptions;
+public readonly failureDetection: CloudWatchLogsArchiverFailureDetectionProps;
 ```
 
-- *Type:* <a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a>
+- *Type:* <a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps">CloudWatchLogsArchiverFailureDetectionProps</a>
 - *Default:* failure alarms are not created
 
 Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount.
 
 Omit to skip alarm creation. Alarms are created when `enabled` is true or
-{@link FailureAlarmOptions.notificationTopic} is set.
+{@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic} is set.
 
 ---
 
@@ -1300,6 +1445,23 @@ Export window, S3 key prefix, and failure handling.
 
 Omit to export the previous UTC day under
 `{logGroup}/{yyyy}/{mm}/{dd}/` and stop at the first failed log group.
+
+---
+
+##### `saturationDetection`<sup>Optional</sup> <a name="saturationDetection" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.saturationDetection"></a>
+
+```typescript
+public readonly saturationDetection: CloudWatchLogsArchiverSaturationDetectionProps;
+```
+
+- *Type:* <a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverSaturationDetectionProps">CloudWatchLogsArchiverSaturationDetectionProps</a>
+- *Default:* saturation alarms are not created
+
+Duration saturation alarms for the archive Lambda.
+
+Created only when `enabled` is true. The Duration alarms watch each invocation
+segment that is not suspended on a durable wait; they do not measure the durable
+`executionTimeout`.
 
 ---
 
@@ -1544,80 +1706,6 @@ public readonly terminationProtection: boolean;
 - *Default:* false
 
 Whether to enable termination protection for this stack.
-
----
-
-### FailureAlarmOptions <a name="FailureAlarmOptions" id="cloudwatch-logs-archiver.FailureAlarmOptions"></a>
-
-Failure-alarm and notification settings for {@link CloudWatchLogsArchiver}.
-
-Creates CloudWatch Alarms for Lambda errors and throttles, the export-failure log,
-Scheduler delivery failures, and insufficient ExportedCount.
-The construct never creates an SNS topic; pass {@link FailureAlarmOptions.notificationTopic}
-to receive ALARM-state notifications.
-
-#### Initializer <a name="Initializer" id="cloudwatch-logs-archiver.FailureAlarmOptions.Initializer"></a>
-
-```typescript
-import { FailureAlarmOptions } from 'cloudwatch-logs-archiver'
-
-const failureAlarmOptions: FailureAlarmOptions = { ... }
-```
-
-#### Properties <a name="Properties" id="Properties"></a>
-
-| **Name** | **Type** | **Description** |
-| --- | --- | --- |
-| <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions.property.enabled">enabled</a></code> | <code>boolean</code> | When `true`, failure CloudWatch Alarms are created even without a notification topic. |
-| <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions.property.minExportedCount">minExportedCount</a></code> | <code>number</code> | Minimum successful export count expected per daily run. |
-| <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions.property.notificationTopic">notificationTopic</a></code> | <code>aws-cdk-lib.aws_sns.ITopic</code> | Existing SNS topic that receives failure ALARM-state notifications. |
-
----
-
-##### `enabled`<sup>Optional</sup> <a name="enabled" id="cloudwatch-logs-archiver.FailureAlarmOptions.property.enabled"></a>
-
-```typescript
-public readonly enabled: boolean;
-```
-
-- *Type:* boolean
-- *Default:* false
-
-When `true`, failure CloudWatch Alarms are created even without a notification topic.
-
-Specifying {@link FailureAlarmOptions.notificationTopic} also enables failure alarms.
-
----
-
-##### `minExportedCount`<sup>Optional</sup> <a name="minExportedCount" id="cloudwatch-logs-archiver.FailureAlarmOptions.property.minExportedCount"></a>
-
-```typescript
-public readonly minExportedCount: number;
-```
-
-- *Type:* number
-- *Default:* 1
-
-Minimum successful export count expected per daily run.
-
-The ExportedCount alarm fires when the metric is below this value, or when no
-datapoint is emitted (the run did not complete).
-Set to `0` to alarm only when the metric is missing.
-
----
-
-##### `notificationTopic`<sup>Optional</sup> <a name="notificationTopic" id="cloudwatch-logs-archiver.FailureAlarmOptions.property.notificationTopic"></a>
-
-```typescript
-public readonly notificationTopic: ITopic;
-```
-
-- *Type:* aws-cdk-lib.aws_sns.ITopic
-- *Default:* no SNS notification
-
-Existing SNS topic that receives failure ALARM-state notifications.
-
-Specifying a topic also enables failure-alarm creation.
 
 ---
 

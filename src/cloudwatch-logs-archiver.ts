@@ -40,6 +40,7 @@ import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
 import { type ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
 import { LambdaFailureDetector } from 'lambda-failure-detector';
+import { LambdaSaturationDetector } from 'lambda-saturation-detector';
 import { ResourceCriteriaValidator, type ConstructResourceTagCriteria } from 'resource-criteria-validator';
 import { S3SecureBucket, S3SecureBucketType } from 's3-secure-bucket';
 import { LogArchiveFunction } from './funcs/log-archive-function';
@@ -61,16 +62,16 @@ import {
 } from './settings/consts';
 
 /**
- * Failure-alarm and notification settings for {@link CloudWatchLogsArchiver}.
+ * Failure-detection and notification settings for {@link CloudWatchLogsArchiver}.
  * Creates CloudWatch Alarms for Lambda errors and throttles, the export-failure log,
  * Scheduler delivery failures, and insufficient ExportedCount.
- * The construct never creates an SNS topic; pass {@link FailureAlarmOptions.notificationTopic}
+ * The construct never creates an SNS topic; pass {@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic}
  * to receive ALARM-state notifications.
  */
-export interface FailureAlarmOptions {
+export interface CloudWatchLogsArchiverFailureDetectionProps {
   /**
    * When `true`, failure CloudWatch Alarms are created even without a notification topic.
-   * Specifying {@link FailureAlarmOptions.notificationTopic} also enables failure alarms.
+   * Specifying {@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic} also enables failure alarms.
    * @default false
    */
   readonly enabled?: boolean;
@@ -79,7 +80,7 @@ export interface FailureAlarmOptions {
    * Specifying a topic also enables failure-alarm creation.
    * @default - no SNS notification
    */
-  readonly notificationTopic?: ITopic;
+  readonly alarmTopic?: ITopic;
   /**
    * Minimum successful export count expected per daily run.
    * The ExportedCount alarm fires when the metric is below this value, or when no
@@ -88,6 +89,25 @@ export interface FailureAlarmOptions {
    * @default 1
    */
   readonly minExportedCount?: number;
+}
+
+/**
+ * Saturation-detection settings for {@link CloudWatchLogsArchiver}.
+ * Creates p95 and p99 Duration alarms when the archive Lambda nears its timeout.
+ * The construct never creates an SNS topic; pass {@link CloudWatchLogsArchiverSaturationDetectionProps.alarmTopic}
+ * to receive ALARM-state notifications.
+ */
+export interface CloudWatchLogsArchiverSaturationDetectionProps {
+  /**
+   * When `true`, Duration saturation alarms are created.
+   * @default false
+   */
+  readonly enabled?: boolean;
+  /**
+   * Existing SNS topic that receives saturation ALARM-state notifications.
+   * @default - no SNS notification
+   */
+  readonly alarmTopic?: ITopic;
 }
 
 /**
@@ -149,10 +169,18 @@ export interface CloudWatchLogsArchiverProps {
    * Failure alarms for Lambda errors and throttles, the export-failure log,
    * Scheduler delivery failures, and insufficient ExportedCount.
    * Omit to skip alarm creation. Alarms are created when `enabled` is true or
-   * {@link FailureAlarmOptions.notificationTopic} is set.
+   * {@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic} is set.
    * @default - failure alarms are not created
    */
-  readonly failureAlarm?: FailureAlarmOptions;
+  readonly failureDetection?: CloudWatchLogsArchiverFailureDetectionProps;
+  /**
+   * Duration saturation alarms for the archive Lambda.
+   * Created only when `enabled` is true. The Duration alarms watch each invocation
+   * segment that is not suspended on a durable wait; they do not measure the durable
+   * `executionTimeout`.
+   * @default - saturation alarms are not created
+   */
+  readonly saturationDetection?: CloudWatchLogsArchiverSaturationDetectionProps;
   /**
    * Export window, S3 key prefix, and failure handling. Omit to export the previous UTC day under
    * `{logGroup}/{yyyy}/{mm}/{dd}/` and stop at the first failed log group.
@@ -172,6 +200,15 @@ export interface CloudWatchLogsArchiverProps {
 
 /** Default minimum successful exports per daily run. */
 const DEFAULT_MIN_EXPORTED_COUNT = 1;
+
+/** Invocation timeout. Duration saturation alarms use this same value. */
+const FUNCTION_TIMEOUT = Duration.minutes(15);
+
+/** p95 Duration alarm fires at this fraction of {@link FUNCTION_TIMEOUT}. */
+const DURATION_P95_TIMEOUT_RATIO = 0.8;
+
+/** p99 Duration alarm fires at this fraction of {@link FUNCTION_TIMEOUT}. */
+const DURATION_P99_TIMEOUT_RATIO = 0.9;
 
 /**
  * Log failures this construct asks {@link LambdaFailureDetector} to alarm on.
@@ -197,7 +234,7 @@ interface AddFailureAlarmOptions {
   /** How the metric is compared to {@link AddFailureAlarmOptions.threshold}. */
   readonly comparisonOperator: ComparisonOperator;
   /** Optional SNS topic that receives ALARM-state notifications. */
-  readonly notificationTopic?: ITopic;
+  readonly alarmTopic?: ITopic;
   /** Alarm threshold. */
   readonly threshold: number;
   /** How missing datapoints are treated. */
@@ -211,7 +248,7 @@ interface AddFailureAlarmsParams {
   readonly lambdaFunction: IFunction;
   readonly lambdaLogGroup: ILogGroup;
   readonly minExportedCount: number;
-  readonly notificationTopic?: ITopic;
+  readonly alarmTopic?: ITopic;
   readonly scheduleGroup: ScheduleGroup;
 }
 
@@ -244,22 +281,22 @@ const BRACED_TOKEN_PATTERN = /\{[^{}]*\}/g;
 
 /**
  * Whether failure CloudWatch Alarms should be created.
- * Alarms are created when `enabled` is true, or when a notification topic is provided.
+ * Alarms are created when `enabled` is true, or when an alarm topic is provided.
  *
- * @param failureAlarm - Optional failure-alarm configuration from construct props.
+ * @param failureDetection - Optional failure-detection configuration from construct props.
  * @returns `true` when failure alarms should be created.
  */
-export const isFailureAlarmEnabled = (failureAlarm: {
+export const isFailureDetectionEnabled = (failureDetection: {
   readonly enabled?: boolean;
-  readonly notificationTopic?: object;
+  readonly alarmTopic?: object;
 } | undefined): boolean => {
-  if (failureAlarm === undefined) {
+  if (failureDetection === undefined) {
     return false;
   }
-  if (failureAlarm.enabled === true) {
+  if (failureDetection.enabled === true) {
     return true;
   }
-  return failureAlarm.notificationTopic !== undefined;
+  return failureDetection.alarmTopic !== undefined;
 };
 
 /**
@@ -401,7 +438,8 @@ const toScheduleExportInput = (logExport: LogExportOptions | undefined): Schedul
  * By default each run exports the previous UTC calendar day and stops at the first failed log group.
  * {@link LogExportOptions} can change that window, the S3 key prefix, and whether later groups are still exported.
  * Optional failure alarms cover Lambda errors and throttles, the export-failure log, Scheduler delivery failures,
- * and insufficient ExportedCount. Pass an existing SNS topic to receive notifications.
+ * and insufficient ExportedCount. Optional saturation alarms watch Duration as the function nears its timeout.
+ * Pass an existing SNS topic to receive notifications.
  */
 export class CloudWatchLogsArchiver extends Construct {
   /**
@@ -409,7 +447,7 @@ export class CloudWatchLogsArchiver extends Construct {
    *
    * @param scope - Parent construct (e.g. Stack).
    * @param id - Construct ID.
-   * @param props - Tag filter for target log groups, plus optional archive bucket, export window, and failure alarms.
+   * @param props - Tag filter for target log groups, plus optional archive bucket, export window, failure detection, and saturation detection.
    */
   constructor(scope: Construct, id: string, props: CloudWatchLogsArchiverProps) {
     super(scope, id);
@@ -432,7 +470,7 @@ export class CloudWatchLogsArchiver extends Construct {
     const logArchiveFunction = new LogArchiveFunction(this, 'LogArchiveFunction', {
       description: 'A function to archive logs s3 bucket from CloudWatch Logs.',
       architecture: Architecture.ARM_64,
-      timeout: Duration.minutes(15),
+      timeout: FUNCTION_TIMEOUT,
       memorySize: 512,
       durableConfig: {
         executionTimeout: Duration.hours(2),
@@ -513,28 +551,50 @@ export class CloudWatchLogsArchiver extends Construct {
       }),
     });
 
-    if (!isFailureAlarmEnabled(props.failureAlarm)) {
-      return;
+    const grantedAlarmTopicArns = new Set<string>();
+
+    if (isFailureDetectionEnabled(props.failureDetection)) {
+      const alarmTopic = props.failureDetection?.alarmTopic;
+      if (alarmTopic !== undefined) {
+        this.grantAlarmTopicPublish(alarmTopic, grantedAlarmTopicArns);
+      }
+
+      this.addFailureAlarms({
+        lambdaFunction: logArchiveFunction,
+        lambdaLogGroup,
+        minExportedCount: props.failureDetection?.minExportedCount ?? DEFAULT_MIN_EXPORTED_COUNT,
+        alarmTopic,
+        scheduleGroup,
+      });
     }
 
-    const notificationTopic = props.failureAlarm?.notificationTopic;
-    if (notificationTopic !== undefined) {
-      this.grantFailureAlarmPublish(notificationTopic);
-    }
+    if (props.saturationDetection?.enabled === true) {
+      const alarmTopic = props.saturationDetection.alarmTopic;
+      if (alarmTopic !== undefined) {
+        this.grantAlarmTopicPublish(alarmTopic, grantedAlarmTopicArns);
+      }
 
-    this.addFailureAlarms({
-      lambdaFunction: logArchiveFunction,
-      lambdaLogGroup,
-      minExportedCount: props.failureAlarm?.minExportedCount ?? DEFAULT_MIN_EXPORTED_COUNT,
-      notificationTopic,
-      scheduleGroup,
-    });
+      new LambdaSaturationDetector(this, 'SaturationDetector', {
+        lambdaFunction: logArchiveFunction,
+        alarmTopic,
+        durationNearTimeout: {
+          timeout: FUNCTION_TIMEOUT,
+          p95Ratio: DURATION_P95_TIMEOUT_RATIO,
+          p99Ratio: DURATION_P99_TIMEOUT_RATIO,
+        },
+      });
+    }
   }
 
   /**
-   * Allows failure CloudWatch Alarms in this account to publish to the given SNS topic.
+   * Allows CloudWatch Alarms in this account to publish to the given SNS topic.
+   * Grants a topic once when failure detection and saturation detection share it.
    */
-  private grantFailureAlarmPublish(topic: ITopic): void {
+  private grantAlarmTopicPublish(topic: ITopic, grantedAlarmTopicArns: Set<string>): void {
+    if (grantedAlarmTopicArns.has(topic.topicArn)) {
+      return;
+    }
+    grantedAlarmTopicArns.add(topic.topicArn);
     topic.addToResourcePolicy(new PolicyStatement({
       sid: 'AllowCloudWatchAlarmsPublish',
       effect: Effect.ALLOW,
@@ -562,13 +622,13 @@ export class CloudWatchLogsArchiver extends Construct {
    * and insufficient ExportedCount. Publishes to SNS when a topic is provided.
    */
   private addFailureAlarms(params: AddFailureAlarmsParams): void {
-    const { lambdaFunction, lambdaLogGroup, minExportedCount, notificationTopic, scheduleGroup } = params;
+    const { lambdaFunction, lambdaLogGroup, minExportedCount, alarmTopic, scheduleGroup } = params;
 
     // Platform Errors and Throttles, plus the export-failure log, come from the detector.
     new LambdaFailureDetector(this, 'FailureDetector', {
       lambdaFunction,
       logGroup: lambdaLogGroup,
-      topic: notificationTopic,
+      topic: alarmTopic,
       logFailureFilters: [...ARCHIVER_LOG_FILTERS],
     });
 
@@ -581,7 +641,7 @@ export class CloudWatchLogsArchiver extends Construct {
       {
         alarmDescription: 'EventBridge Scheduler target returned an error invoking the archive Lambda.',
         comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        notificationTopic,
+        alarmTopic,
         threshold: 1,
         treatMissingData: TreatMissingData.NOT_BREACHING,
       },
@@ -596,7 +656,7 @@ export class CloudWatchLogsArchiver extends Construct {
       {
         alarmDescription: 'EventBridge Scheduler dropped archive invocations after exhausting retries.',
         comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-        notificationTopic,
+        alarmTopic,
         threshold: 1,
         treatMissingData: TreatMissingData.NOT_BREACHING,
       },
@@ -630,7 +690,7 @@ export class CloudWatchLogsArchiver extends Construct {
         alarmDescription:
           `CloudWatch Logs Archiver ExportedCount is below ${minExportedCount}, or the daily run did not emit a datapoint.`,
         comparisonOperator: ComparisonOperator.LESS_THAN_THRESHOLD,
-        notificationTopic,
+        alarmTopic,
         threshold: minExportedCount,
         treatMissingData: TreatMissingData.BREACHING,
       },
@@ -641,9 +701,9 @@ export class CloudWatchLogsArchiver extends Construct {
    * Creates a failure CloudWatch Alarm. When a topic is provided, ALARM state publishes to SNS.
    */
   private addFailureAlarm(id: string, metric: Metric, options: AddFailureAlarmOptions): void {
-    const alarmActions = options.notificationTopic === undefined
+    const alarmActions = options.alarmTopic === undefined
       ? undefined
-      : [options.notificationTopic.topicArn];
+      : [options.alarmTopic.topicArn];
 
     new CfnAlarm(this, id, {
       alarmActions,
