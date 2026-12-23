@@ -1,14 +1,45 @@
 import { ArnFormat, Duration, RemovalPolicy, Stack, TimeZone } from 'aws-cdk-lib';
-import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
-import * as iam from 'aws-cdk-lib/aws-iam';
-import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as logs from 'aws-cdk-lib/aws-logs';
+import {
+  CfnAlarm,
+  ComparisonOperator,
+  type Metric,
+  Stats,
+  TreatMissingData,
+  Unit,
+} from 'aws-cdk-lib/aws-cloudwatch';
+import {
+  Effect,
+  ManagedPolicy,
+  PolicyStatement,
+  Role,
+  ServicePrincipal,
+} from 'aws-cdk-lib/aws-iam';
+import {
+  Alias,
+  ApplicationLogLevel,
+  Architecture,
+  type IFunction,
+  LoggingFormat,
+  SystemLogLevel,
+} from 'aws-cdk-lib/aws-lambda';
+import {
+  FilterPattern,
+  type ILogGroup,
+  LogGroup,
+  MetricFilter,
+  RetentionDays,
+} from 'aws-cdk-lib/aws-logs';
 import { type IBucket } from 'aws-cdk-lib/aws-s3';
-import * as scheduler from 'aws-cdk-lib/aws-scheduler';
-import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
-import * as sns from 'aws-cdk-lib/aws-sns';
+import {
+  Schedule,
+  ScheduleExpression,
+  ScheduleGroup,
+  ScheduleTargetInput,
+} from 'aws-cdk-lib/aws-scheduler';
+import { LambdaInvoke } from 'aws-cdk-lib/aws-scheduler-targets';
+import { type ITopic } from 'aws-cdk-lib/aws-sns';
 import { Construct } from 'constructs';
-import { LambdaFailureDetector, type LogFailureFilter } from 'lambda-failure-detector';
+import { LambdaFailureDetector } from 'lambda-failure-detector';
 import { ResourceCriteriaValidator, type ConstructResourceTagCriteria } from 'resource-criteria-validator';
 import { S3SecureBucket, S3SecureBucketType } from 's3-secure-bucket';
 import { LogArchiveFunction } from './funcs/log-archive-function';
@@ -51,7 +82,7 @@ export interface FailureAlarmOptions {
    * Specifying a topic also enables failure-alarm creation.
    * @default - no SNS notification
    */
-  readonly notificationTopic?: sns.ITopic;
+  readonly notificationTopic?: ITopic;
   /**
    * Minimum successful export count expected per daily run.
    * The ExportedCount alarm fires when the metric is below this value, or when no
@@ -149,14 +180,16 @@ const DEFAULT_MIN_EXPORTED_COUNT = 1;
  * Log failures this construct asks {@link LambdaFailureDetector} to alarm on.
  * Platform Errors and Throttles are added by the detector itself.
  */
-const ARCHIVER_LOG_FILTERS: LogFailureFilter[] = [
-  {
-    id: 'ExportFailed',
-    filterPattern: `"${EXPORT_FAILURE_LOG_MESSAGE}"`,
-    metricNamespace: EXPORTED_COUNT_METRIC_NAMESPACE,
-    metricName: 'ExportFailed',
-  },
-];
+const ARCHIVER_EXPORT_FAILED_FILTER = Object.freeze({
+  id: 'ExportFailed',
+  filterPattern: FilterPattern.literal(`"${EXPORT_FAILURE_LOG_MESSAGE}"`),
+  metricNamespace: EXPORTED_COUNT_METRIC_NAMESPACE,
+  metricName: 'ExportFailed',
+} as const);
+
+const ARCHIVER_LOG_FILTERS = Object.freeze([
+  ARCHIVER_EXPORT_FAILED_FILTER,
+] as const);
 
 /**
  * Options for {@link CloudWatchLogsArchiver.addFailureAlarm}.
@@ -165,24 +198,24 @@ interface AddFailureAlarmOptions {
   /** Human-readable alarm description shown in CloudWatch and SNS. */
   readonly alarmDescription: string;
   /** How the metric is compared to {@link AddFailureAlarmOptions.threshold}. */
-  readonly comparisonOperator: cloudwatch.ComparisonOperator;
+  readonly comparisonOperator: ComparisonOperator;
   /** Optional SNS topic that receives ALARM-state notifications. */
-  readonly notificationTopic?: sns.ITopic;
+  readonly notificationTopic?: ITopic;
   /** Alarm threshold. */
   readonly threshold: number;
   /** How missing datapoints are treated. */
-  readonly treatMissingData: cloudwatch.TreatMissingData;
+  readonly treatMissingData: TreatMissingData;
 }
 
 /**
  * Inputs for {@link CloudWatchLogsArchiver.addFailureAlarms}.
  */
 interface AddFailureAlarmsParams {
-  readonly lambdaFunction: lambda.IFunction;
-  readonly lambdaLogGroup: logs.ILogGroup;
+  readonly lambdaFunction: IFunction;
+  readonly lambdaLogGroup: ILogGroup;
   readonly minExportedCount: number;
-  readonly notificationTopic?: sns.ITopic;
-  readonly scheduleGroup: scheduler.ScheduleGroup;
+  readonly notificationTopic?: ITopic;
+  readonly scheduleGroup: ScheduleGroup;
 }
 
 /** Scheduler payload fields included only when the caller set them. */
@@ -241,7 +274,7 @@ export const isFailureAlarmEnabled = (failureAlarm: {
  */
 export const toCfnAlarmDimensions = (
   dimensions: { readonly [name: string]: unknown } | undefined,
-): cloudwatch.CfnAlarm.DimensionProperty[] | undefined => {
+): CfnAlarm.DimensionProperty[] | undefined => {
   if (dimensions === undefined) {
     return undefined;
   }
@@ -394,14 +427,14 @@ export class CloudWatchLogsArchiver extends Construct {
       bucketType: S3SecureBucketType.CLOUD_WATCH_LOG_ARCHIVE_BUCKET,
     });
 
-    const lambdaLogGroup = new logs.LogGroup(this, 'LambdaFunctionLogGroup', {
-      retention: logs.RetentionDays.THREE_MONTHS,
+    const lambdaLogGroup = new LogGroup(this, 'LambdaFunctionLogGroup', {
+      retention: RetentionDays.THREE_MONTHS,
       removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
     });
 
     const logArchiveFunction = new LogArchiveFunction(this, 'LogArchiveFunction', {
       description: 'A function to archive logs s3 bucket from CloudWatch Logs.',
-      architecture: lambda.Architecture.ARM_64,
+      architecture: Architecture.ARM_64,
       timeout: Duration.minutes(15),
       memorySize: 512,
       retryAttempts: 2,
@@ -412,22 +445,22 @@ export class CloudWatchLogsArchiver extends Construct {
       environment: {
         BUCKET_NAME: logArchiveBucket.bucketName,
       },
-      role: new iam.Role(this, 'LambdaExecutionRole', {
+      role: new Role(this, 'LambdaExecutionRole', {
         description: 'daily CloudWatch Logs archive lambda exec role.',
-        assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+        assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
         managedPolicies: [
-          iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
-          iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicDurableExecutionRolePolicy'),
+          ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
+          ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicDurableExecutionRolePolicy'),
         ],
       }),
       logGroup: lambdaLogGroup,
-      loggingFormat: lambda.LoggingFormat.JSON,
-      systemLogLevelV2: lambda.SystemLogLevel.INFO,
-      applicationLogLevelV2: lambda.ApplicationLogLevel.INFO,
+      loggingFormat: LoggingFormat.JSON,
+      systemLogLevelV2: SystemLogLevel.INFO,
+      applicationLogLevelV2: ApplicationLogLevel.INFO,
     });
-    logArchiveFunction.addToRolePolicy(new iam.PolicyStatement({
+    logArchiveFunction.addToRolePolicy(new PolicyStatement({
       sid: 'LogArchiveBucketAccess',
-      effect: iam.Effect.ALLOW,
+      effect: Effect.ALLOW,
       actions: [
         's3:GetBucketAcl',
         's3:PutObject',
@@ -437,15 +470,15 @@ export class CloudWatchLogsArchiver extends Construct {
         logArchiveBucket.bucketArn + '/*',
       ],
     }));
-    logArchiveFunction.addToRolePolicy(new iam.PolicyStatement({
+    logArchiveFunction.addToRolePolicy(new PolicyStatement({
       sid: 'ResourceGroupsTaggingGetResources',
-      effect: iam.Effect.ALLOW,
+      effect: Effect.ALLOW,
       actions: ['tag:GetResources'],
       resources: ['*'],
     }));
-    logArchiveFunction.addToRolePolicy(new iam.PolicyStatement({
+    logArchiveFunction.addToRolePolicy(new PolicyStatement({
       sid: 'CloudWatchLogsExport',
-      effect: iam.Effect.ALLOW,
+      effect: Effect.ALLOW,
       actions: [
         'logs:CreateExportTask',
         'logs:DescribeExportTasks',
@@ -454,27 +487,27 @@ export class CloudWatchLogsArchiver extends Construct {
     }));
 
     // https://docs.aws.amazon.com/lambda/latest/dg/durable-getting-started-iac.html
-    const logArchiveFunctionAlias = new lambda.Alias(this, 'LogArchiveFunctionAlias', {
+    const logArchiveFunctionAlias = new Alias(this, 'LogArchiveFunctionAlias', {
       aliasName: 'live',
       version: logArchiveFunction.currentVersion,
     });
 
-    const scheduleGroup = new scheduler.ScheduleGroup(this, 'LogArchiveScheduleGroup', {
+    const scheduleGroup = new ScheduleGroup(this, 'LogArchiveScheduleGroup', {
       removalPolicy: RemovalPolicy.DESTROY,
     });
 
     // Schedule (Durable Functions: Lambda performs tag lookup, export, and status waits in one run)
-    new scheduler.Schedule(this, 'LogArchiveSchedule', {
+    new Schedule(this, 'LogArchiveSchedule', {
       description: 'daily CloudWatch Logs archive schedule',
       enabled: true,
       scheduleGroup,
-      schedule: scheduler.ScheduleExpression.cron({
+      schedule: ScheduleExpression.cron({
         minute: '1',
         hour: '13',
         timeZone: TimeZone.ETC_UTC,
       }),
-      target: new targets.LambdaInvoke(logArchiveFunctionAlias, {
-        input: scheduler.ScheduleTargetInput.fromObject({
+      target: new LambdaInvoke(logArchiveFunctionAlias, {
+        input: ScheduleTargetInput.fromObject({
           Params: {
             TagKey: props.targetResource.tagKey,
             TagValues: props.targetResource.tagValues,
@@ -505,11 +538,11 @@ export class CloudWatchLogsArchiver extends Construct {
   /**
    * Allows failure CloudWatch Alarms in this account to publish to the given SNS topic.
    */
-  private grantFailureAlarmPublish(topic: sns.ITopic): void {
-    topic.addToResourcePolicy(new iam.PolicyStatement({
+  private grantFailureAlarmPublish(topic: ITopic): void {
+    topic.addToResourcePolicy(new PolicyStatement({
       sid: 'AllowCloudWatchAlarmsPublish',
-      effect: iam.Effect.ALLOW,
-      principals: [new iam.ServicePrincipal('cloudwatch.amazonaws.com')],
+      effect: Effect.ALLOW,
+      principals: [new ServicePrincipal('cloudwatch.amazonaws.com')],
       actions: ['sns:Publish'],
       resources: [topic.topicArn],
       conditions: {
@@ -539,22 +572,22 @@ export class CloudWatchLogsArchiver extends Construct {
     new LambdaFailureDetector(this, 'FailureDetector', {
       lambdaFunction,
       logGroup: lambdaLogGroup,
-      alarmTopic: notificationTopic,
-      logFilters: ARCHIVER_LOG_FILTERS,
+      topic: notificationTopic,
+      logFailureFilters: [...ARCHIVER_LOG_FILTERS],
     });
 
     this.addFailureAlarm(
       'SchedulerTargetErrorsAlarm',
       scheduleGroup.metricTargetErrors({
         period: Duration.minutes(5),
-        statistic: cloudwatch.Stats.SUM,
+        statistic: Stats.SUM,
       }),
       {
         alarmDescription: 'EventBridge Scheduler target returned an error invoking the archive Lambda.',
-        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         notificationTopic,
         threshold: 1,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
       },
     );
 
@@ -562,37 +595,37 @@ export class CloudWatchLogsArchiver extends Construct {
       'SchedulerDroppedInvocationsAlarm',
       scheduleGroup.metricDropped({
         period: Duration.minutes(5),
-        statistic: cloudwatch.Stats.SUM,
+        statistic: Stats.SUM,
       }),
       {
         alarmDescription: 'EventBridge Scheduler dropped archive invocations after exhausting retries.',
-        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         notificationTopic,
         threshold: 1,
-        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
       },
     );
 
-    const exportedCountMetricFilter = new logs.MetricFilter(this, 'ExportedCountMetricFilter', {
+    const exportedCountMetricFilter = new MetricFilter(this, 'ExportedCountMetricFilter', {
       logGroup: lambdaLogGroup,
       metricNamespace: EXPORTED_COUNT_METRIC_NAMESPACE,
       metricName: EXPORTED_COUNT_METRIC_NAME,
-      filterPattern: logs.FilterPattern.all(
-        logs.FilterPattern.exists(`$.message.${EXPORTED_COUNT_LOG_FIELD}`),
-        logs.FilterPattern.exists(`$.message.${EXPORTED_COUNT_FUNCTION_NAME_LOG_FIELD}`),
+      filterPattern: FilterPattern.all(
+        FilterPattern.exists(`$.message.${EXPORTED_COUNT_LOG_FIELD}`),
+        FilterPattern.exists(`$.message.${EXPORTED_COUNT_FUNCTION_NAME_LOG_FIELD}`),
       ),
       metricValue: `$.message.${EXPORTED_COUNT_LOG_FIELD}`,
       dimensions: {
         FunctionName: `$.message.${EXPORTED_COUNT_FUNCTION_NAME_LOG_FIELD}`,
       },
-      unit: cloudwatch.Unit.COUNT,
+      unit: Unit.COUNT,
     });
 
     this.addFailureAlarm(
       'ExportedCountAlarm',
       exportedCountMetricFilter.metric({
         period: Duration.days(1),
-        statistic: cloudwatch.Stats.MAXIMUM,
+        statistic: Stats.MAXIMUM,
         dimensionsMap: {
           FunctionName: lambdaFunction.functionName,
         },
@@ -600,10 +633,10 @@ export class CloudWatchLogsArchiver extends Construct {
       {
         alarmDescription:
           `CloudWatch Logs Archiver ExportedCount is below ${minExportedCount}, or the daily run did not emit a datapoint.`,
-        comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+        comparisonOperator: ComparisonOperator.LESS_THAN_THRESHOLD,
         notificationTopic,
         threshold: minExportedCount,
-        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+        treatMissingData: TreatMissingData.BREACHING,
       },
     );
   }
@@ -611,12 +644,12 @@ export class CloudWatchLogsArchiver extends Construct {
   /**
    * Creates a failure CloudWatch Alarm. When a topic is provided, ALARM state publishes to SNS.
    */
-  private addFailureAlarm(id: string, metric: cloudwatch.Metric, options: AddFailureAlarmOptions): void {
+  private addFailureAlarm(id: string, metric: Metric, options: AddFailureAlarmOptions): void {
     const alarmActions = options.notificationTopic === undefined
       ? undefined
       : [options.notificationTopic.topicArn];
 
-    new cloudwatch.CfnAlarm(this, id, {
+    new CfnAlarm(this, id, {
       alarmActions,
       alarmDescription: options.alarmDescription,
       comparisonOperator: options.comparisonOperator,

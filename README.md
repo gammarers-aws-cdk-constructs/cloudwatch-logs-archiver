@@ -93,7 +93,7 @@ app.synth();
 
 Deploy checklist:
 
-1. Install this package and peers (`aws-cdk-lib`, `constructs`, `resource-criteria-validator`) in your CDK app.
+1. Install this package and peers (`aws-cdk-lib`, `constructs`, `lambda-failure-detector`, `resource-criteria-validator`) in your CDK app.
 2. Tag the CloudWatch Log groups to archive (for example `DailyLogExport` = `Yes`) before the first schedule run. When you pass `logArchiveBucket`, that bucket must already allow CloudWatch Logs export tasks.
 3. From the CDK app: `npx cdk deploy CloudWatchLogsArchiveStack`
 
@@ -246,6 +246,7 @@ See [API.md](API.md).
 - **Node.js** >= 20.0.0
 - **AWS CDK** (peer): `aws-cdk-lib` ^2.232.0
 - **Constructs** (peer): `constructs` ^10.5.1
+- **lambda-failure-detector** (peer): `^0.4.4`
 - **resource-criteria-validator** (peer): `^0.4.1`
 
 ## Notes

@@ -124,6 +124,11 @@
       "type": "build"
     },
     {
+      "name": "lambda-failure-detector",
+      "version": "0.4.4",
+      "type": "build"
+    },
+    {
       "name": "projen",
       "type": "build"
     },
@@ -161,13 +166,18 @@
       "type": "peer"
     },
     {
+      "name": "lambda-failure-detector",
+      "version": "^0.4.4",
+      "type": "peer"
+    },
+    {
       "name": "resource-criteria-validator",
       "version": "^0.4.1",
       "type": "peer"
     },
     {
       "name": "lambda-failure-detector",
-      "version": "^0.2.3",
+      "version": "^0.4.4",
       "type": "runtime"
     },
     {

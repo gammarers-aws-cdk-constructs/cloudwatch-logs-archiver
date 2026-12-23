@@ -67,6 +67,7 @@
     "jsii-docgen": "^10.5.0",
     "jsii-pacmak": "^1.144.0",
     "jsii-rosetta": "6.0.x",
+    "lambda-failure-detector": "0.4.4",
     "projen": "^0.105.42",
     "resource-criteria-validator": "0.4.1",
     "strict-env-resolver": "^0.8.4",
@@ -77,10 +78,11 @@
   "peerDependencies": {
     "aws-cdk-lib": "^2.232.0",
     "constructs": "^10.5.1",
+    "lambda-failure-detector": "^0.4.4",
     "resource-criteria-validator": "^0.4.1"
   },
   "dependencies": {
-    "lambda-failure-detector": "^0.2.3",
+    "lambda-failure-detector": "^0.4.4",
     "resource-criteria-validator": "^0.4.1",
     "s3-secure-bucket": "^0.7.3"
   },
