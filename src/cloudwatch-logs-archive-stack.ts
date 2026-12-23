@@ -30,6 +30,7 @@ export class CloudWatchLogsArchiveStack extends Stack {
       targetResource: props.targetResource,
       failureAlarm: props.failureAlarm,
       logExport: props.logExport,
+      logArchiveBucket: props.logArchiveBucket,
     });
   }
 }

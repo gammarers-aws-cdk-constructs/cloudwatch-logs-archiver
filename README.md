@@ -18,7 +18,7 @@ An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups a
 - **Export slot wait/retry** – On `LimitExceededException` (one concurrent export per account/region), waits with Durable execution and retries `CreateExportTask`, logging the failure reason.
 - **Serial exports** – Processes one log group at a time so the account/region export quota is respected.
 - **Choosable partial-failure handling** – By default a run stops at the first log group that fails. Set `logExport.failureMode` to `ExportFailureMode.CONTINUE` to export the remaining log groups first. Either way the run fails and names the failed log groups.
-- **Secure bucket** – S3 bucket from [`s3-secure-bucket`](https://www.npmjs.com/package/s3-secure-bucket) (`CLOUD_WATCH_LOG_ARCHIVE_BUCKET`) with a resource policy allowing CloudWatch Logs export tasks to deliver data.
+- **Secure bucket** – By default, an S3 bucket from [`s3-secure-bucket`](https://www.npmjs.com/package/s3-secure-bucket) (`CLOUD_WATCH_LOG_ARCHIVE_BUCKET`) with a resource policy allowing CloudWatch Logs export tasks to deliver data. Pass `logArchiveBucket` to export to an existing archive bucket or an organization-shared bucket instead.
 - **Versioned invocation** – Lambda alias `live` is used as the scheduler target for stable, versioned deployments.
 - **Failure detection and notification** – Optional CloudWatch Alarms on Lambda errors and throttles, the export-failure log, EventBridge Scheduler target errors / dropped invocations, and insufficient `ExportedCount`. Enable with `failureAlarm.enabled`, and pass an existing SNS topic as `failureAlarm.notificationTopic` to receive notifications (the construct never creates a topic).
 
@@ -26,7 +26,7 @@ An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups a
 
 1. **Schedule** – EventBridge Scheduler invokes the Lambda alias daily at **13:01 UTC** with `Params.TagKey`, `Params.TagValues`, and, when you set `logExport`, `Params.Export`.
 2. **Discovery** – The Lambda resolves matching CloudWatch Log groups via the Resource Groups Tagging API.
-3. **Export** – For each log group (one at a time), it calls `CreateExportTask` once per UTC day in the window (default: the previous UTC calendar day, oldest day first) and waits on `DescribeExportTasks` until completion.
+3. **Export** – For each log group (one at a time), it calls `CreateExportTask` once per UTC day in the window (default: the previous UTC calendar day, oldest day first) and waits on `DescribeExportTasks` until completion. Objects go to the bucket created by the construct, or to `logArchiveBucket` when you pass one.
 4. **Retries** – `LimitExceededException` triggers a Durable wait and another create attempt; a `FAILED` task status is retried once.
 5. **Partial failure** – A log group fails when its export task is still `FAILED` after that retry. With `ExportFailureMode.FAIL_FAST` (default) the run stops there, and later log groups are not exported until the next run. With `ExportFailureMode.CONTINUE` the remaining log groups are still exported.
 6. **Notify on failure** – If any export fails, the Lambda throws. The error message lists up to ten failed log group names and, after a `FAIL_FAST` stop, how many log groups were not attempted. The structured `ERROR` log lists every failed log group in `failedLogGroups`. `ExportedCount` counts only successful log groups. When failure alarms are enabled (`failureAlarm.enabled` or `failureAlarm.notificationTopic`), CloudWatch Alarms fire on Lambda errors and throttles, that export-failure log, Scheduler delivery failures, and insufficient `ExportedCount`. Notifications are sent only when you pass an existing SNS topic. A successful run does not send a notification.
@@ -94,7 +94,7 @@ app.synth();
 Deploy checklist:
 
 1. Install this package and peers (`aws-cdk-lib`, `constructs`) in your CDK app.
-2. Tag the CloudWatch Log groups to archive (for example `DailyLogExport` = `Yes`) before the first schedule run.
+2. Tag the CloudWatch Log groups to archive (for example `DailyLogExport` = `Yes`) before the first schedule run. When you pass `logArchiveBucket`, that bucket must already allow CloudWatch Logs export tasks.
 3. From the CDK app: `npx cdk deploy CloudWatchLogsArchiveStack`
 
 To add the archiver to an existing stack, use the construct and pass the tag key and values. Only log groups that have this tag (with one of the given values) are archived.
@@ -163,6 +163,23 @@ new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
 });
 ```
 
+To export to an existing archive bucket, pass `logArchiveBucket`. The construct does not create a bucket and does not change the bucket policy. The bucket must already allow CloudWatch Logs export tasks in this account and region.
+
+```typescript
+import { Bucket } from 'aws-cdk-lib/aws-s3';
+import { CloudWatchLogsArchiver } from 'cloudwatch-logs-archiver';
+
+const archiveBucket = Bucket.fromBucketName(this, 'ArchiveBucket', 'org-log-archive');
+
+new CloudWatchLogsArchiver(this, 'CloudWatchLogsArchiver', {
+  targetResource: {
+    tagKey: 'DailyLogExport',
+    tagValues: ['Yes'],
+  },
+  logArchiveBucket: archiveBucket,
+});
+```
+
 For one-time or ad-hoc exports (for example a historical date range), see [AWS CloudWatch Logs Exporter](https://github.com/gammarers/aws-cloud-watch-logs-exporter). It can produce the same S3 key layout.
 
 ## Options
@@ -174,6 +191,7 @@ For one-time or ad-hoc exports (for example a historical date range), see [AWS C
 | `targetResource` | `TargetResource` | Tag filter to identify which log groups to archive daily. |
 | `failureAlarm` | `FailureAlarmOptions` | Optional failure alarms. Created when `enabled` is true or `notificationTopic` is set. |
 | `logExport` | `LogExportOptions` | Optional UTC window, S3 prefix, and failure mode. Omitted properties keep the previous UTC day, one day, `{logGroup}/{yyyy}/{mm}/{dd}/`, and `FAIL_FAST`. |
+| `logArchiveBucket` | `s3.IBucket` | Existing bucket that receives exported objects. Omit to create a new `CLOUD_WATCH_LOG_ARCHIVE_BUCKET`. The construct does not change the bucket policy. |
 
 ### `CloudWatchLogsArchiveStack`
 
@@ -184,6 +202,7 @@ Inherits standard [`StackProps`](https://docs.aws.amazon.com/cdk/api/v2/docs/aws
 | `targetResource` | `TargetResource` | Tag filter passed through to `CloudWatchLogsArchiver`. |
 | `failureAlarm` | `FailureAlarmOptions` | Passed through to `CloudWatchLogsArchiver`. |
 | `logExport` | `LogExportOptions` | Passed through to `CloudWatchLogsArchiver`. |
+| `logArchiveBucket` | `s3.IBucket` | Passed through to `CloudWatchLogsArchiver`. |
 
 ### `FailureAlarmOptions`
 
@@ -231,6 +250,7 @@ See [API.md](API.md).
 - **Partial failure** – One failed log group always makes the run fail, so the Lambda `Errors` alarm fires in both failure modes. With `FAIL_FAST`, the log groups after the failure are not exported that day, and the next daily run exports only its own window. Re-export the missed days with `spanDays` or an ad-hoc export. `CONTINUE` avoids this but keeps a run with a broken log group going until every group is tried.
 - **Repeated exports** – `spanDays` above 1 runs again on the next daily schedule, so overlapping days are exported again. Each `CreateExportTask` gets a new task id, and those objects stay in the bucket.
 - **Permissions** – The Lambda role can call `tag:GetResources`, `logs:CreateExportTask`, and `logs:DescribeExportTasks`, and it can `s3:GetBucketAcl` and `s3:PutObject` on the archive bucket. It does not receive permission to read or delete the exported objects.
+- **Existing archive bucket** – When `logArchiveBucket` is set, the construct grants the Lambda role access to that bucket and leaves the bucket policy unchanged. CloudWatch Logs export still requires the bucket policy to allow `logs.<region>.amazonaws.com` to call `s3:GetBucketAcl` and `s3:PutObject` for log groups in this account.
 
 ## Troubleshooting
 

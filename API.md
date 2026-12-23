@@ -8,8 +8,10 @@
 
 CDK construct that sets up archiving of CloudWatch Logs to S3.
 
-Creates an S3 bucket, a durable Lambda function, and an EventBridge Scheduler
-that invokes the function daily to export tagged log groups to the bucket.
+Creates a durable Lambda function and an EventBridge Scheduler
+that invokes the function daily to export tagged log groups to S3.
+By default the construct also creates an S3 archive bucket.
+Pass {@link CloudWatchLogsArchiverProps.logArchiveBucket} to export to an existing bucket instead.
 By default each run exports the previous UTC calendar day and stops at the first failed log group.
 {@link LogExportOptions} can change that window, the S3 key prefix, and whether later groups are still exported.
 Optional failure alarms cover Lambda errors and throttles, the export-failure log, Scheduler delivery failures,
@@ -27,7 +29,7 @@ new CloudWatchLogsArchiver(scope: Construct, id: string, props: CloudWatchLogsAr
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.scope">scope</a></code> | <code>constructs.Construct</code> | - Parent construct (e.g. Stack). |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.id">id</a></code> | <code>string</code> | - Construct ID. |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.props">props</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps">CloudWatchLogsArchiverProps</a></code> | - Tag filter for target log groups, plus optional export window and failure alarms. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiver.Initializer.parameter.props">props</a></code> | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps">CloudWatchLogsArchiverProps</a></code> | - Tag filter for target log groups, plus optional archive bucket, export window, and failure alarms. |
 
 ---
 
@@ -51,7 +53,7 @@ Construct ID.
 
 - *Type:* <a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps">CloudWatchLogsArchiverProps</a>
 
-Tag filter for target log groups, plus optional export window and failure alarms.
+Tag filter for target log groups, plus optional archive bucket, export window, and failure alarms.
 
 ---
 
@@ -1135,6 +1137,7 @@ const cloudWatchLogsArchiverProps: CloudWatchLogsArchiverProps = { ... }
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.targetResource">targetResource</a></code> | <code><a href="#cloudwatch-logs-archiver.TargetResource">TargetResource</a></code> | Tag filter to identify which log groups to archive daily. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.failureAlarm">failureAlarm</a></code> | <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logArchiveBucket">logArchiveBucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Existing S3 bucket that receives the exported log objects. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logExport">logExport</a></code> | <code><a href="#cloudwatch-logs-archiver.LogExportOptions">LogExportOptions</a></code> | Export window, S3 key prefix, and failure handling. |
 
 ---
@@ -1164,6 +1167,24 @@ Failure alarms for Lambda errors and throttles, the export-failure log, Schedule
 
 Omit to skip alarm creation. Alarms are created when `enabled` is true or
 {@link FailureAlarmOptions.notificationTopic} is set.
+
+---
+
+##### `logArchiveBucket`<sup>Optional</sup> <a name="logArchiveBucket" id="cloudwatch-logs-archiver.CloudWatchLogsArchiverProps.property.logArchiveBucket"></a>
+
+```typescript
+public readonly logArchiveBucket: IBucket;
+```
+
+- *Type:* aws-cdk-lib.aws_s3.IBucket
+- *Default:* a new {@link S3SecureBucket } with `CLOUD_WATCH_LOG_ARCHIVE_BUCKET`
+
+Existing S3 bucket that receives the exported log objects.
+
+Use this for an archive bucket that already exists, or for a bucket shared across the organization.
+The bucket policy must already allow CloudWatch Logs export tasks in this account and region
+(`s3:GetBucketAcl` and `s3:PutObject` from `logs.<region>.amazonaws.com`).
+This construct does not change that policy.
 
 ---
 
@@ -1203,6 +1224,7 @@ const cloudWatchLogsArchiveStackProps: CloudWatchLogsArchiveStackProps = { ... }
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.targetResource">targetResource</a></code> | <code><a href="#cloudwatch-logs-archiver.TargetResource">TargetResource</a></code> | Tag filter to identify which log groups to archive daily. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.failureAlarm">failureAlarm</a></code> | <code><a href="#cloudwatch-logs-archiver.FailureAlarmOptions">FailureAlarmOptions</a></code> | Failure alarms for Lambda errors and throttles, the export-failure log, Scheduler delivery failures, and insufficient ExportedCount. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logArchiveBucket">logArchiveBucket</a></code> | <code>aws-cdk-lib.aws_s3.IBucket</code> | Existing S3 bucket that receives the exported log objects. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logExport">logExport</a></code> | <code><a href="#cloudwatch-logs-archiver.LogExportOptions">LogExportOptions</a></code> | Export window, S3 key prefix, and failure handling. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.analyticsReporting">analyticsReporting</a></code> | <code>boolean</code> | Include runtime versioning information in this Stack. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.crossRegionReferences">crossRegionReferences</a></code> | <code>boolean</code> | Enable this flag to allow native cross region stack references. |
@@ -1244,6 +1266,24 @@ Failure alarms for Lambda errors and throttles, the export-failure log, Schedule
 
 Omit to skip alarm creation. Alarms are created when `enabled` is true or
 {@link FailureAlarmOptions.notificationTopic} is set.
+
+---
+
+##### `logArchiveBucket`<sup>Optional</sup> <a name="logArchiveBucket" id="cloudwatch-logs-archiver.CloudWatchLogsArchiveStackProps.property.logArchiveBucket"></a>
+
+```typescript
+public readonly logArchiveBucket: IBucket;
+```
+
+- *Type:* aws-cdk-lib.aws_s3.IBucket
+- *Default:* a new {@link S3SecureBucket } with `CLOUD_WATCH_LOG_ARCHIVE_BUCKET`
+
+Existing S3 bucket that receives the exported log objects.
+
+Use this for an archive bucket that already exists, or for a bucket shared across the organization.
+The bucket policy must already allow CloudWatch Logs export tasks in this account and region
+(`s3:GetBucketAcl` and `s3:PutObject` from `logs.<region>.amazonaws.com`).
+This construct does not change that policy.
 
 ---
 

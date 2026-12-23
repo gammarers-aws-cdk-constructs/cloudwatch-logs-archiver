@@ -3,6 +3,7 @@ import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import { type IBucket } from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as sns from 'aws-cdk-lib/aws-sns';
@@ -140,6 +141,15 @@ export interface CloudWatchLogsArchiverProps {
    * @default - previous UTC day, one day, default prefix, FAIL_FAST
    */
   readonly logExport?: LogExportOptions;
+  /**
+   * Existing S3 bucket that receives the exported log objects.
+   * Use this for an archive bucket that already exists, or for a bucket shared across the organization.
+   * The bucket policy must already allow CloudWatch Logs export tasks in this account and region
+   * (`s3:GetBucketAcl` and `s3:PutObject` from `logs.<region>.amazonaws.com`).
+   * This construct does not change that policy.
+   * @default - a new {@link S3SecureBucket} with `CLOUD_WATCH_LOG_ARCHIVE_BUCKET`
+   */
+  readonly logArchiveBucket?: IBucket;
 }
 
 /** Default minimum successful exports per daily run. */
@@ -364,8 +374,10 @@ const toScheduleExportInput = (logExport: LogExportOptions | undefined): Schedul
 
 /**
  * CDK construct that sets up archiving of CloudWatch Logs to S3.
- * Creates an S3 bucket, a durable Lambda function, and an EventBridge Scheduler
- * that invokes the function daily to export tagged log groups to the bucket.
+ * Creates a durable Lambda function and an EventBridge Scheduler
+ * that invokes the function daily to export tagged log groups to S3.
+ * By default the construct also creates an S3 archive bucket.
+ * Pass {@link CloudWatchLogsArchiverProps.logArchiveBucket} to export to an existing bucket instead.
  * By default each run exports the previous UTC calendar day and stops at the first failed log group.
  * {@link LogExportOptions} can change that window, the S3 key prefix, and whether later groups are still exported.
  * Optional failure alarms cover Lambda errors and throttles, the export-failure log, Scheduler delivery failures,
@@ -377,14 +389,14 @@ export class CloudWatchLogsArchiver extends Construct {
    *
    * @param scope - Parent construct (e.g. Stack).
    * @param id - Construct ID.
-   * @param props - Tag filter for target log groups, plus optional export window and failure alarms.
+   * @param props - Tag filter for target log groups, plus optional archive bucket, export window, and failure alarms.
    */
   constructor(scope: Construct, id: string, props: CloudWatchLogsArchiverProps) {
     super(scope, id);
 
     const exportInput = toScheduleExportInput(props.logExport);
 
-    const logArchiveBucket = new S3SecureBucket(this, 'LogArchiveBucket', {
+    const logArchiveBucket = props.logArchiveBucket ?? new S3SecureBucket(this, 'LogArchiveBucket', {
       bucketType: S3SecureBucketType.CLOUD_WATCH_LOG_ARCHIVE_BUCKET,
     });
 
