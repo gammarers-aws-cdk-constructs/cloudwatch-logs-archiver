@@ -1,9 +1,7 @@
 import {
-  DurableExecutionClient,
-  DurableExecutionInvocationInput,
-  DurableExecutionInvocationInputWithClient,
-  DurableExecutionInvocationOutput,
-} from '@aws/durable-execution-sdk-js';
+  LocalDurableTestRunner,
+  type TestResult,
+} from '@aws/durable-execution-sdk-js-testing';
 import {
   CloudWatchLogsClient,
   CreateExportTaskCommand,
@@ -14,7 +12,6 @@ import {
   GetResourcesCommand,
   ResourceGroupsTaggingAPIClient,
 } from '@aws-sdk/client-resource-groups-tagging-api';
-import { Context } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
 import { StrictEnvValidationError } from 'strict-env-resolver';
 import * as exportWindow from '../../src/funcs/core/export-window';
@@ -41,83 +38,15 @@ const SCHEDULE_EVENT: LogArchiveScheduleEvent = {
 
 const LOG_GROUP_ARN_PREFIX = 'arn:aws:logs:us-east-1:123456789012:log-group:';
 
-const FAKE_TIMER_PASSTHROUGH = [
-  'nextTick',
-  'queueMicrotask',
-  'setImmediate',
-  'setInterval',
-  'setTimeout',
-] as const;
-
-/**
- * Completes durable WAIT operations immediately so unit tests do not hang
- * on Lambda checkpoint polling.
- */
-const createMockDurableClient = (): DurableExecutionClient => ({
-  getExecutionState: async () => ({ Operations: [] }),
-  checkpoint: async (params) => {
-    const operations = (params.Updates ?? []).flatMap((update) => {
-      if (update.Type !== 'WAIT' || update.Action !== 'START' || !update.Id) {
-        return [];
-      }
-      return [{
-        Id: update.Id,
-        ParentId: update.ParentId,
-        Name: update.Name,
-        Type: 'WAIT' as const,
-        Status: 'SUCCEEDED' as const,
-        StartTimestamp: new Date(0),
-        EndTimestamp: new Date(0),
-        WaitDetails: {
-          ScheduledEndTimestamp: new Date(0),
-        },
-      }];
-    });
-    return {
-      CheckpointToken: 'mock-token',
-      NewExecutionState: { Operations: operations },
-    };
-  },
-});
-
-/** Builds the invocation input Durable Execution passes to the handler. */
-const createInvocationInput = (userEvent: LogArchiveScheduleEvent): DurableExecutionInvocationInputWithClient => {
-  const base: DurableExecutionInvocationInput = {
-    DurableExecutionArn: 'arn:aws:durable-execution:test',
-    CheckpointToken: 'test-token',
-    InitialExecutionState: {
-      Operations: [
-        {
-          Id: 'root-execution',
-          ExecutionDetails: { InputPayload: JSON.stringify(userEvent) },
-        },
-      ] as DurableExecutionInvocationInput['InitialExecutionState']['Operations'],
-    },
-  };
-  return new DurableExecutionInvocationInputWithClient(base, createMockDurableClient());
-};
-
-const invokeHandler = async (event: LogArchiveScheduleEvent): Promise<DurableExecutionInvocationOutput> =>
-  handler(createInvocationInput(event), {} as Context);
-
-const getSucceededPayload = (result: DurableExecutionInvocationOutput): unknown => {
-  if (result.Status !== 'SUCCEEDED') {
-    throw new Error(`expected SUCCEEDED, got ${JSON.stringify(result)}`);
-  }
-  return JSON.parse(result.Result ?? '{}');
-};
-
-const getFailedErrorMessage = (result: DurableExecutionInvocationOutput): string => {
-  if (result.Status !== 'FAILED') {
-    throw new Error(`expected FAILED, got ${JSON.stringify(result)}`);
-  }
-  return result.Error.ErrorMessage ?? '';
-};
+/** Default durable step attempts, including the first try. */
+const DEFAULT_STEP_ATTEMPTS = 6;
 
 describe('Lambda Function Handler testing', () => {
   const cwLogsMock = mockClient(CloudWatchLogsClient);
   const taggingMock = mockClient(ResourceGroupsTaggingAPIClient);
   const originalBucketName = process.env.BUCKET_NAME;
+  const runner = new LocalDurableTestRunner<{ ExportedCount: number }>({ handlerFunction: handler });
+  let skipTimeDate: DateConstructor = Date;
 
   const mockCompletedExport = (logGroupNames: readonly string[]): void => {
     taggingMock.on(GetResourcesCommand).resolves({
@@ -133,14 +62,60 @@ describe('Lambda Function Handler testing', () => {
     });
   };
 
+  /**
+   * Pins `new Date()` to `iso` on the skipTime clock so export windows stay fixed.
+   * Jest fake timers are not used; skipTime already installed a fake clock.
+   */
+  const pinNow = (iso: string): void => {
+    const FrozenDate = skipTimeDate;
+    const frozenMs = FrozenDate.parse(iso);
+    globalThis.Date = class extends FrozenDate {
+      static now(): number {
+        return frozenMs;
+      }
+
+      constructor(value?: string | number | Date) {
+        if (value === undefined) {
+          super(frozenMs);
+          return;
+        }
+        super(value);
+      }
+    } as DateConstructor;
+  };
+
+  const invokeHandler = async (event: LogArchiveScheduleEvent): Promise<TestResult<{ ExportedCount: number }>> =>
+    runner.run({ payload: event });
+
+  const getSucceededPayload = (execution: TestResult<{ ExportedCount: number }>): unknown => {
+    expect(execution.getStatus()).toBe('SUCCEEDED');
+    return execution.getResult();
+  };
+
+  const getFailedErrorMessage = (execution: TestResult<{ ExportedCount: number }>): string => {
+    expect(execution.getStatus()).toBe('FAILED');
+    return execution.getError().errorMessage ?? '';
+  };
+
+  beforeAll(async () => {
+    await LocalDurableTestRunner.setupTestEnvironment({ skipTime: true });
+    skipTimeDate = Date;
+  });
+
+  afterAll(async () => {
+    await LocalDurableTestRunner.teardownTestEnvironment();
+  });
+
   beforeEach(() => {
+    runner.reset();
     cwLogsMock.reset();
     taggingMock.reset();
     process.env.BUCKET_NAME = 'example-log-archive-bucket';
+    globalThis.Date = skipTimeDate;
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    globalThis.Date = skipTimeDate;
     if (originalBucketName === undefined) {
       delete process.env.BUCKET_NAME;
       return;
@@ -190,10 +165,7 @@ describe('Lambda Function Handler testing', () => {
       toIso,
       destinationPrefix,
     }) => {
-      jest.useFakeTimers({
-        now: new Date(nowIso),
-        doNotFake: [...FAKE_TIMER_PASSTHROUGH],
-      });
+      pinNow(nowIso);
       mockCompletedExport(['example/log-group']);
 
       const result = await invokeHandler(SCHEDULE_EVENT);
@@ -209,10 +181,7 @@ describe('Lambda Function Handler testing', () => {
     });
 
     it('exports each UTC day oldest first when Params.Export sets the window and prefix', async () => {
-      jest.useFakeTimers({
-        now: new Date('2026-03-01T13:01:00.000Z'),
-        doNotFake: [...FAKE_TIMER_PASSTHROUGH],
-      });
+      pinNow('2026-03-01T13:01:00.000Z');
       mockCompletedExport(['example/log-group']);
 
       const result = await invokeHandler({
@@ -324,25 +293,24 @@ describe('Lambda Function Handler testing', () => {
       expect(cwLogsMock.commandCalls(CreateExportTaskCommand)).toHaveLength(2);
     });
 
-    it('stops in the create step when CreateExportTask omits taskId', async () => {
+    it('fails the create step when CreateExportTask omits taskId', async () => {
       mockCompletedExport(['example/log-group']);
       cwLogsMock.on(CreateExportTaskCommand).resolves({});
 
       const result = await invokeHandler(SCHEDULE_EVENT);
 
-      // The local durable mock does not finish a step that throws.
-      expect(result.Status).toBe('PENDING');
-      expect(cwLogsMock.commandCalls(CreateExportTaskCommand)).toHaveLength(1);
+      expect(getFailedErrorMessage(result)).toBe('Export failed for 1 of 1 log group(s): example/log-group');
+      expect(cwLogsMock.commandCalls(CreateExportTaskCommand)).toHaveLength(DEFAULT_STEP_ATTEMPTS);
     });
 
-    it('stops in the create step when CreateExportTask throws a non-limit error', async () => {
+    it('fails the create step when CreateExportTask throws a non-limit error', async () => {
       mockCompletedExport(['example/log-group']);
       cwLogsMock.on(CreateExportTaskCommand).rejects(new Error('access denied'));
 
       const result = await invokeHandler(SCHEDULE_EVENT);
 
-      expect(result.Status).toBe('PENDING');
-      expect(cwLogsMock.commandCalls(CreateExportTaskCommand)).toHaveLength(1);
+      expect(getFailedErrorMessage(result)).toBe('Export failed for 1 of 1 log group(s): example/log-group');
+      expect(cwLogsMock.commandCalls(CreateExportTaskCommand).length).toBeGreaterThanOrEqual(DEFAULT_STEP_ATTEMPTS);
     });
 
     it('waits while the export task is RUNNING and then completes', async () => {

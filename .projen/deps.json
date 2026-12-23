@@ -11,6 +11,11 @@
       "type": "build"
     },
     {
+      "name": "@aws/durable-execution-sdk-js-testing",
+      "version": "^1.4.2",
+      "type": "build"
+    },
+    {
       "name": "@aws/durable-execution-sdk-js",
       "version": "3.0.0",
       "type": "build"
