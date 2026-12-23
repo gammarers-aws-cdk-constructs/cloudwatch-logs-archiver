@@ -1,4 +1,4 @@
-import { toCfnAlarmDimensions } from '../../src/cloudwatch-logs-archiver';
+import { toCfnAlarmDimensions } from '../src/cloudwatch-logs-archiver';
 
 describe('toCfnAlarmDimensions', () => {
   it.each([

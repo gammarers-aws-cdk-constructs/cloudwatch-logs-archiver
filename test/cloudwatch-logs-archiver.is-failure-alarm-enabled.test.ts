@@ -1,4 +1,4 @@
-import { isFailureAlarmEnabled } from '../../src/cloudwatch-logs-archiver';
+import { isFailureAlarmEnabled } from '../src/cloudwatch-logs-archiver';
 
 describe('isFailureAlarmEnabled', () => {
   it.each([
