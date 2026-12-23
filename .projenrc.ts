@@ -14,7 +14,7 @@ const project = new ProjenCdkConstructLibrary({
   ],
   devDeps: [
     '@gammarers/projen-projects@^0.8.0',
-    '@aws/durable-execution-sdk-js@^1.1.7',
+    '@aws/durable-execution-sdk-js@3.0.0',
     '@aws-sdk/client-cloudwatch-logs@^3.1063.0',
     '@aws-sdk/client-resource-groups-tagging-api@^3.1063.0',
     '@smithy/node-http-handler@^4.4.0',
