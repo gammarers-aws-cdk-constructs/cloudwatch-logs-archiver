@@ -6,7 +6,7 @@ const project = new ProjenCdkConstructLibrary({
   cdkVersion: '2.232.0',
   name: 'cloudwatch-logs-archiver',
   repositoryUrl: 'https://github.com/gammarers-aws-cdk-constructs/cloudwatch-logs-archiver.git',
-  description: 'An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups are selected by resource tags; the previous calendar day\'s logs are exported to a secure S3 bucket on a fixed schedule (13:01 UTC).',
+  description: 'An AWS CDK construct that archives tagged CloudWatch Logs to S3 every day by exporting the previous UTC calendar day on a fixed schedule (13:01 UTC).',
   keywords: ['cdk', 'aws', 'cloudwatch', 'logs', 'archive'],
   deps: [
     's3-secure-bucket@^0.7.3',

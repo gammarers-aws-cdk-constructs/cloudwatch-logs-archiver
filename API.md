@@ -1142,7 +1142,7 @@ const cloudWatchLogsArchiverFailureDetectionProps: CloudWatchLogsArchiverFailure
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.alarmTopic">alarmTopic</a></code> | <code>aws-cdk-lib.aws_sns.ITopic</code> | Existing SNS topic that receives failure ALARM-state notifications. |
-| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.enabled">enabled</a></code> | <code>boolean</code> | When `true`, failure CloudWatch Alarms are created even without a notification topic. |
+| <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.enabled">enabled</a></code> | <code>boolean</code> | When `true`, failure CloudWatch Alarms are created even without an alarm topic. |
 | <code><a href="#cloudwatch-logs-archiver.CloudWatchLogsArchiverFailureDetectionProps.property.minExportedCount">minExportedCount</a></code> | <code>number</code> | Minimum successful export count expected per daily run. |
 
 ---
@@ -1171,7 +1171,7 @@ public readonly enabled: boolean;
 - *Type:* boolean
 - *Default:* false
 
-When `true`, failure CloudWatch Alarms are created even without a notification topic.
+When `true`, failure CloudWatch Alarms are created even without an alarm topic.
 
 Specifying {@link CloudWatchLogsArchiverFailureDetectionProps.alarmTopic} also enables failure alarms.
 
@@ -1302,6 +1302,9 @@ segment that is not suspended on a durable wait; they do not measure the durable
 Saturation-detection settings for {@link CloudWatchLogsArchiver}.
 
 Creates p95 and p99 Duration alarms when the archive Lambda nears its timeout.
+Alarms are created only when {@link CloudWatchLogsArchiverSaturationDetectionProps.enabled} is `true`.
+The Duration alarms watch each invocation segment that is not suspended on a durable wait;
+they do not measure the durable `executionTimeout`.
 The construct never creates an SNS topic; pass {@link CloudWatchLogsArchiverSaturationDetectionProps.alarmTopic}
 to receive ALARM-state notifications.
 
@@ -1345,6 +1348,8 @@ public readonly enabled: boolean;
 - *Default:* false
 
 When `true`, Duration saturation alarms are created.
+
+Specifying {@link CloudWatchLogsArchiverSaturationDetectionProps.alarmTopic} alone does not enable saturation alarms.
 
 ---
 

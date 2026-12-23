@@ -7,7 +7,7 @@
 
 [![View on Construct Hub](https://constructs.dev/badge?package=cloudwatch-logs-archiver)](https://constructs.dev/packages/cloudwatch-logs-archiver)
 
-An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups are selected by resource tags; the previous UTC calendar day's logs are exported to a secure S3 bucket on a fixed schedule (13:01 UTC). Set `logExport` when the retention window or the S3 key layout should differ from that default.
+An AWS CDK construct that archives CloudWatch Logs to S3 every day. Log groups are selected by resource tags; the previous UTC calendar day's logs are exported to a secure S3 bucket on a fixed schedule (13:01 UTC).
 
 ## Features
 
