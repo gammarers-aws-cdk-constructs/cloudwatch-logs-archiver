@@ -13,7 +13,7 @@ import {
 } from '@aws-sdk/client-resource-groups-tagging-api';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { StrictEnvResolver, StrictEnvType } from 'strict-env-resolver';
-import { EXPORT_FAILURE_LOG_MESSAGE } from '../settings/consts';
+import { EXPORT_FAILURE_LOG_MESSAGE, EXPORT_TASK_WAIT_MAX_SECONDS } from '../settings/consts';
 import { buildDestinationPrefix } from './core/destination-prefix';
 import {
   getExportBatchFailureMessage,
@@ -22,9 +22,10 @@ import {
 } from './core/export-batch-failure';
 import { ExportFailureRetry, shouldRetryFailedExport } from './core/export-failure-retry';
 import {
-  EXPORT_TASK_STATUS_PENDING,
+  EXPORT_TASK_STATUS,
   exportTaskWait,
   ExportTaskWait,
+  hasExportTaskWaitBudget,
   isExportTaskFinished,
   shouldWaitForExportTask,
 } from './core/export-task-status';
@@ -87,47 +88,49 @@ const resolveLambdaFunctionName = (): string => StrictEnvResolver.resolve(
   { default: UNKNOWN_LAMBDA_FUNCTION_NAME, trim: true },
 );
 
-/** Total tries per SDK send, including the first. Matches the SDK default. */
-const AWS_SDK_MAX_ATTEMPTS = 3;
-
-/** TCP connect limit for one SDK HTTP call. */
-const AWS_SDK_CONNECTION_TIMEOUT_MS = 5_000;
-
-/** Response limit for one SDK HTTP call, before the SDK retries. */
-const AWS_SDK_REQUEST_TIMEOUT_MS = 30_000;
+/** TCP connect and HTTP response limits for one SDK call. */
+const AWS_SDK_TIMEOUT_MS = Object.freeze({
+  CONNECTION: 5_000,
+  REQUEST: 30_000,
+} as const);
 
 /**
- * SDK retry and per-request timeouts. The region comes from the Lambda environment.
+ * Per-request timeouts. The region comes from the Lambda environment.
  * Overall export waiting stays on durable wait, not on these HTTP limits.
  */
 const createAwsClientConfig = () => ({
-  maxAttempts: AWS_SDK_MAX_ATTEMPTS,
   requestHandler: new NodeHttpHandler({
-    connectionTimeout: AWS_SDK_CONNECTION_TIMEOUT_MS,
-    requestTimeout: AWS_SDK_REQUEST_TIMEOUT_MS,
+    connectionTimeout: AWS_SDK_TIMEOUT_MS.CONNECTION,
+    requestTimeout: AWS_SDK_TIMEOUT_MS.REQUEST,
   }),
 });
 
-/** Seconds to wait between status checks when the export task is RUNNING. */
-const RUNNING_WAIT_SECONDS = 10;
-
-/** Seconds to wait when status is PENDING or before retrying a FAILED export. */
-const PENDING_WAIT_SECONDS = 3;
+/** Seconds to wait for export status checks, a FAILED retry, or a LimitExceeded slot. */
+const EXPORT_WAIT_SECONDS = Object.freeze({
+  RUNNING: 10,
+  PENDING: 3,
+  LIMIT_EXCEEDED: 30,
+} as const);
 
 /**
  * Durable wait step suffix and duration for each {@link ExportTaskWait}.
- * Suffixes stay `running-wait` and `pending-wait` so checkpoint names do not change.
+ * First wait of each kind keeps `running-wait` or `pending-wait`. Later waits of the same kind append the attempt index.
  */
-const EXPORT_TASK_WAITS = {
-  [ExportTaskWait.Running]: { stepSuffix: 'running-wait', seconds: RUNNING_WAIT_SECONDS },
-  [ExportTaskWait.Pending]: { stepSuffix: 'pending-wait', seconds: PENDING_WAIT_SECONDS },
-} as const;
+const EXPORT_TASK_WAITS = Object.freeze({
+  [ExportTaskWait.RUNNING]: Object.freeze({ stepSuffix: 'running-wait', seconds: EXPORT_WAIT_SECONDS.RUNNING }),
+  [ExportTaskWait.PENDING]: Object.freeze({ stepSuffix: 'pending-wait', seconds: EXPORT_WAIT_SECONDS.PENDING }),
+} as const);
 
 /**
- * Seconds to wait before retrying CreateExportTask after LimitExceededException
- * (another PENDING/RUNNING export occupies the account/region slot).
+ * First durable operation keeps the released name. Later attempts append the attempt index
+ * so each checkpoint name stays unique.
+ *
+ * @param baseName - Released step or wait name, used as-is on the first attempt.
+ * @param attempt - Zero-based attempt index.
  */
-const LIMIT_EXCEEDED_WAIT_SECONDS = 30;
+const durableAttemptName = (baseName: string, attempt: number): string => (
+  attempt === 0 ? baseName : `${baseName}-${attempt}`
+);
 
 /**
  * Outcome of a durable CreateExportTask step.
@@ -186,7 +189,7 @@ const getErrorReason = (error: unknown): string => {
  * @param failureRetry - `first` on the original task, `retried` after one FAILED retry.
  * @returns Resolves when the export task reaches COMPLETED, CANCELLED, or PENDING_CANCEL.
  * @throws Error if CreateExportTask omits `taskId`, a non-LimitExceeded SDK error occurs,
- *   or the task is FAILED after one retry.
+ *   the wait budget is exhausted, or the task is FAILED after one retry.
  */
 const createExportLogGroup = async (
   ctx: DurableContext,
@@ -227,10 +230,10 @@ const createExportLogGroup = async (
         logGroupName,
         attempt: createAttempt,
         reason: createResult.reason,
-        waitSeconds: LIMIT_EXCEEDED_WAIT_SECONDS,
+        waitSeconds: EXPORT_WAIT_SECONDS.LIMIT_EXCEEDED,
       });
       await ctx.wait(`${stepName}-limit-exceeded-wait-${createAttempt}`, {
-        seconds: LIMIT_EXCEEDED_WAIT_SECONDS,
+        seconds: EXPORT_WAIT_SECONDS.LIMIT_EXCEEDED,
       });
       createAttempt += 1;
     }
@@ -238,26 +241,48 @@ const createExportLogGroup = async (
 
   const taskId = createResult.taskId;
 
+  let describeAttempt = 0;
   const describeExportTaskStatus = async (): Promise<string> => {
-    const { status } = await ctx.step(`${stepName}-describe`, async () => {
-      const describe = await cwLogs.send(new DescribeExportTasksCommand({ taskId }));
-      return { status: describe.exportTasks?.[0]?.status?.code ?? EXPORT_TASK_STATUS_PENDING };
-    });
+    const { status } = await ctx.step(
+      durableAttemptName(`${stepName}-describe`, describeAttempt),
+      async () => {
+        const describe = await cwLogs.send(new DescribeExportTasksCommand({ taskId }));
+        return { status: describe.exportTasks?.[0]?.status?.code ?? EXPORT_TASK_STATUS.PENDING };
+      },
+    );
+    describeAttempt += 1;
     return status;
   };
 
+  const waitAttemptByKind: Record<ExportTaskWait, number> = {
+    [ExportTaskWait.RUNNING]: 0,
+    [ExportTaskWait.PENDING]: 0,
+  };
+  let waitedSeconds = 0;
   let status = await describeExportTaskStatus();
-  while (shouldWaitForExportTask(status)) {
-    const wait = EXPORT_TASK_WAITS[exportTaskWait(status)];
-    await ctx.wait(`${stepName}-${wait.stepSuffix}`, { seconds: wait.seconds });
+  while (
+    shouldWaitForExportTask(status)
+    && hasExportTaskWaitBudget(waitedSeconds, EXPORT_TASK_WAIT_MAX_SECONDS)
+  ) {
+    const waitKind = exportTaskWait(status);
+    const wait = EXPORT_TASK_WAITS[waitKind];
+    await ctx.wait(
+      durableAttemptName(`${stepName}-${wait.stepSuffix}`, waitAttemptByKind[waitKind]),
+      { seconds: wait.seconds },
+    );
+    waitAttemptByKind[waitKind] += 1;
+    waitedSeconds += wait.seconds;
     status = await describeExportTaskStatus();
   }
 
   if (isExportTaskFinished(status)) {
     return;
   }
+  if (shouldWaitForExportTask(status)) {
+    throw new Error(`Export task ${taskId} timed out for log group: ${logGroupName}`);
+  }
   if (shouldRetryFailedExport(failureRetry)) {
-    await ctx.wait(`${stepName}-retry-wait`, { seconds: PENDING_WAIT_SECONDS });
+    await ctx.wait(`${stepName}-retry-wait`, { seconds: EXPORT_WAIT_SECONDS.PENDING });
     return createExportLogGroup(
       ctx,
       `${stepName}-retry`,
@@ -265,7 +290,7 @@ const createExportLogGroup = async (
       bucketName,
       logGroupName,
       target,
-      ExportFailureRetry.Retried,
+      ExportFailureRetry.RETRIED,
     );
   }
   throw new Error(`Export task ${taskId} failed for log group: ${logGroupName}`);
@@ -317,7 +342,7 @@ const exportLogGroupDays = async (
         to: window.to,
         destinationPrefix,
       },
-      ExportFailureRetry.First,
+      ExportFailureRetry.FIRST,
     );
   }
 };
@@ -339,82 +364,92 @@ const exportLogGroupDays = async (
  *   and counts log groups not attempted after a `FAIL_FAST` stop.
  */
 export const handler = withDurableExecution(async (event: ScheduleEvent, context: DurableContext): Promise<{ ExportedCount: number }> => {
-  context.logger.info('Log archiver started', { hasTagKey: Boolean(event.Params?.TagKey) });
+  let logGroupNames: string[] | undefined;
+  try {
+    context.logger.info('Log archiver started', { hasTagKey: Boolean(event.Params?.TagKey) });
 
-  const bucketName = StrictEnvResolver.resolve('BUCKET_NAME', StrictEnvType.String);
+    const bucketName = StrictEnvResolver.resolve('BUCKET_NAME', StrictEnvType.String);
 
-  const cwLogs = new CloudWatchLogsClient(createAwsClientConfig());
-  let logGroupNames: string[];
+    const cwLogs = new CloudWatchLogsClient(createAwsClientConfig());
 
-  const params = event.Params;
-  if (!params?.TagKey || !params?.TagValues) {
-    throw new Error('Invalid event: Params.TagKey and Params.TagValues are required.');
-  }
+    const params = event.Params;
+    if (!params?.TagKey || !params?.TagValues) {
+      throw new Error('Invalid event: Params.TagKey and Params.TagValues are required.');
+    }
 
-  const exportSettings = resolveExportSettings(params.Export);
-  const windows = listUtcExportWindows(new Date(), exportSettings);
+    const exportSettings = resolveExportSettings(params.Export);
+    const windows = listUtcExportWindows(new Date(), exportSettings);
 
-  logGroupNames = await context.step('get-resources', async () => {
-    const taggingClient = new ResourceGroupsTaggingAPIClient(createAwsClientConfig());
-    const arns: string[] = [];
-    let paginationToken: string | undefined;
-    do {
-      const result = await taggingClient.send(new GetResourcesCommand({
-        ResourceTypeFilters: ['logs:log-group'],
-        TagFilters: [{ Key: params.TagKey, Values: params.TagValues }],
-        PaginationToken: paginationToken,
-      }));
-      const list = result.ResourceTagMappingList ?? [];
-      for (const m of list) {
-        if (m.ResourceARN) arns.push(m.ResourceARN);
-      }
-      paginationToken = result.PaginationToken ?? undefined;
-    } while (hasNextResourceTagPage(paginationToken));
-    return arns.map(getLogGroupNameFromArn);
-  });
-  context.logger.info('Resolved log groups', { count: logGroupNames.length, tagKey: params.TagKey });
-
-  const mapResult = await context.map(
-    'export-log-groups',
-    logGroupNames,
-    async (ctx, logGroupName, index) => {
-      await exportLogGroupDays(
-        ctx,
-        `export-${index}`,
-        cwLogs,
-        bucketName,
-        logGroupName,
-        windows,
-        exportSettings.destinationPrefixTemplate,
-      );
-      return { logGroupName };
-    },
-    {
-      maxConcurrency: 1,
-      completionConfig: toExportCompletionConfig(exportSettings.failureMode),
-    },
-  );
-
-  const exportedCount = mapResult.successCount;
-  emitExportedCountMetricLog(exportedCount, resolveLambdaFunctionName());
-
-  if (hasExportBatchFailure(mapResult.failureCount)) {
-    const failedLogGroups = mapResult.failed().map((item) => logGroupNames[item.index] ?? `index ${item.index}`);
-    const notAttemptedCount = logGroupNames.length - mapResult.successCount - mapResult.failureCount;
-    context.logger.error(EXPORT_FAILURE_LOG_MESSAGE, {
-      exportedCount,
-      failureCount: mapResult.failureCount,
-      notAttemptedCount,
-      failureMode: exportSettings.failureMode,
-      failedLogGroups,
+    logGroupNames = await context.step('get-resources', async () => {
+      const taggingClient = new ResourceGroupsTaggingAPIClient(createAwsClientConfig());
+      const arns: string[] = [];
+      let paginationToken: string | undefined;
+      do {
+        const result = await taggingClient.send(new GetResourcesCommand({
+          ResourceTypeFilters: ['logs:log-group'],
+          TagFilters: [{ Key: params.TagKey, Values: params.TagValues }],
+          PaginationToken: paginationToken,
+        }));
+        const list = result.ResourceTagMappingList ?? [];
+        for (const m of list) {
+          if (m.ResourceARN) arns.push(m.ResourceARN);
+        }
+        paginationToken = result.PaginationToken ?? undefined;
+      } while (hasNextResourceTagPage(paginationToken));
+      return arns.map(getLogGroupNameFromArn);
     });
-    throw new Error(getExportBatchFailureMessage({
-      failedLogGroups,
-      totalCount: logGroupNames.length,
-      notAttemptedCount,
-    }));
-  }
+    context.logger.info('Resolved log groups', { count: logGroupNames.length, tagKey: params.TagKey });
 
-  context.logger.info('Log archiver completed', { exportedCount });
-  return { ExportedCount: exportedCount };
+    const mapResult = await context.map(
+      'export-log-groups',
+      logGroupNames,
+      async (ctx, logGroupName, index) => {
+        await exportLogGroupDays(
+          ctx,
+          `export-${index}`,
+          cwLogs,
+          bucketName,
+          logGroupName,
+          windows,
+          exportSettings.destinationPrefixTemplate,
+        );
+        return { logGroupName };
+      },
+      {
+        maxConcurrency: 1,
+        completionConfig: toExportCompletionConfig(exportSettings.failureMode),
+      },
+    );
+
+    const exportedCount = mapResult.successCount;
+    emitExportedCountMetricLog(exportedCount, resolveLambdaFunctionName());
+
+    if (hasExportBatchFailure(mapResult.failureCount)) {
+      const failedLogGroups = mapResult.failed().map((item) => logGroupNames?.[item.index] ?? `index ${item.index}`);
+      const notAttemptedCount = logGroupNames.length - mapResult.successCount - mapResult.failureCount;
+      context.logger.error(EXPORT_FAILURE_LOG_MESSAGE, {
+        exportedCount,
+        failureCount: mapResult.failureCount,
+        notAttemptedCount,
+        failureMode: exportSettings.failureMode,
+        failedLogGroups,
+      });
+      throw new Error(getExportBatchFailureMessage({
+        failedLogGroups,
+        totalCount: logGroupNames.length,
+        notAttemptedCount,
+      }));
+    }
+
+    context.logger.info('Log archiver completed', { exportedCount });
+    return { ExportedCount: exportedCount };
+  } catch (error: unknown) {
+    // Durable failures do not increment Lambda Errors; the construct filter matches this phrase.
+    console.error(EXPORT_FAILURE_LOG_MESSAGE, {
+      tagKey: event.Params?.TagKey,
+      logGroupNames,
+      errorMessage: (error as Error).message,
+    });
+    throw error;
+  }
 });

@@ -1,6 +1,7 @@
 import {
   exportTaskWait,
   ExportTaskWait,
+  hasExportTaskWaitBudget,
   isExportTaskFailed,
   isExportTaskFinished,
   shouldWaitForExportTask,
@@ -14,7 +15,7 @@ describe('export task status', () => {
       finished: true,
       failed: false,
       shouldWait: false,
-      wait: ExportTaskWait.Pending,
+      wait: ExportTaskWait.PENDING,
     },
     {
       name: 'cancelled',
@@ -22,7 +23,7 @@ describe('export task status', () => {
       finished: true,
       failed: false,
       shouldWait: false,
-      wait: ExportTaskWait.Pending,
+      wait: ExportTaskWait.PENDING,
     },
     {
       name: 'pending cancel',
@@ -30,7 +31,7 @@ describe('export task status', () => {
       finished: true,
       failed: false,
       shouldWait: false,
-      wait: ExportTaskWait.Pending,
+      wait: ExportTaskWait.PENDING,
     },
     {
       name: 'failed',
@@ -38,7 +39,7 @@ describe('export task status', () => {
       finished: false,
       failed: true,
       shouldWait: false,
-      wait: ExportTaskWait.Pending,
+      wait: ExportTaskWait.PENDING,
     },
     {
       name: 'running',
@@ -46,7 +47,7 @@ describe('export task status', () => {
       finished: false,
       failed: false,
       shouldWait: true,
-      wait: ExportTaskWait.Running,
+      wait: ExportTaskWait.RUNNING,
     },
     {
       name: 'pending',
@@ -54,7 +55,7 @@ describe('export task status', () => {
       finished: false,
       failed: false,
       shouldWait: true,
-      wait: ExportTaskWait.Pending,
+      wait: ExportTaskWait.PENDING,
     },
     {
       name: 'unknown status',
@@ -62,12 +63,23 @@ describe('export task status', () => {
       finished: false,
       failed: false,
       shouldWait: true,
-      wait: ExportTaskWait.Pending,
+      wait: ExportTaskWait.PENDING,
     },
   ])('$name', ({ status, finished, failed, shouldWait, wait }) => {
     expect(isExportTaskFinished(status)).toBe(finished);
     expect(isExportTaskFailed(status)).toBe(failed);
     expect(shouldWaitForExportTask(status)).toBe(shouldWait);
     expect(exportTaskWait(status)).toBe(wait);
+  });
+});
+
+describe('hasExportTaskWaitBudget', () => {
+  it.each([
+    { name: 'unused budget', waitedSeconds: 0, maxWaitSeconds: 7200, expected: true },
+    { name: 'one second left', waitedSeconds: 7199, maxWaitSeconds: 7200, expected: true },
+    { name: 'budget exhausted', waitedSeconds: 7200, maxWaitSeconds: 7200, expected: false },
+    { name: 'budget exceeded', waitedSeconds: 7201, maxWaitSeconds: 7200, expected: false },
+  ])('$name', ({ waitedSeconds, maxWaitSeconds, expected }) => {
+    expect(hasExportTaskWaitBudget(waitedSeconds, maxWaitSeconds)).toBe(expected);
   });
 });

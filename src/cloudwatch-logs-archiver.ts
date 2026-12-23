@@ -45,11 +45,8 @@ import { S3SecureBucket, S3SecureBucketType } from 's3-secure-bucket';
 import { LogArchiveFunction } from './funcs/log-archive-function';
 import {
   DESTINATION_PREFIX_CHARACTERS,
-  DESTINATION_PREFIX_DAY_TOKEN,
-  DESTINATION_PREFIX_LOG_GROUP_TOKEN,
-  DESTINATION_PREFIX_MONTH_TOKEN,
+  DESTINATION_PREFIX_TOKEN,
   DESTINATION_PREFIX_TOKENS,
-  DESTINATION_PREFIX_YEAR_TOKEN,
   EXPORT_FAILURE_MODE_CONTINUE,
   EXPORT_FAILURE_MODE_FAIL_FAST,
   EXPORT_FAILURE_LOG_MESSAGE,
@@ -231,10 +228,10 @@ interface ScheduleExportInput {
 }
 
 /** Scheduler `FailureMode` value for each public {@link ExportFailureMode}. */
-const SCHEDULE_FAILURE_MODES: Record<ExportFailureMode, string> = {
+const SCHEDULE_FAILURE_MODES: Record<ExportFailureMode, string> = Object.freeze({
   [ExportFailureMode.FAIL_FAST]: EXPORT_FAILURE_MODE_FAIL_FAST,
   [ExportFailureMode.CONTINUE]: EXPORT_FAILURE_MODE_CONTINUE,
-};
+});
 
 const DESTINATION_PREFIX_PATTERN = new RegExp(`^[${DESTINATION_PREFIX_CHARACTERS}]+$`);
 const DESTINATION_PREFIX_LITERAL_PATTERN = new RegExp(`^[${DESTINATION_PREFIX_CHARACTERS}]*$`);
@@ -347,10 +344,10 @@ const assertDestinationPrefixTemplate = (template: string): void => {
   }
 
   const sample = template
-    .replaceAll(DESTINATION_PREFIX_LOG_GROUP_TOKEN, 'a')
-    .replaceAll(DESTINATION_PREFIX_YEAR_TOKEN, '2026')
-    .replaceAll(DESTINATION_PREFIX_MONTH_TOKEN, '01')
-    .replaceAll(DESTINATION_PREFIX_DAY_TOKEN, '01');
+    .replaceAll(DESTINATION_PREFIX_TOKEN.LOG_GROUP, 'a')
+    .replaceAll(DESTINATION_PREFIX_TOKEN.YEAR, '2026')
+    .replaceAll(DESTINATION_PREFIX_TOKEN.MONTH, '01')
+    .replaceAll(DESTINATION_PREFIX_TOKEN.DAY, '01');
   if (sample.length > MAX_DESTINATION_PREFIX_LENGTH || !DESTINATION_PREFIX_PATTERN.test(sample)) {
     throw new Error('logExport.destinationPrefixTemplate exceeds the CreateExportTask destinationPrefix limits.');
   }
@@ -437,7 +434,6 @@ export class CloudWatchLogsArchiver extends Construct {
       architecture: Architecture.ARM_64,
       timeout: Duration.minutes(15),
       memorySize: 512,
-      retryAttempts: 2,
       durableConfig: {
         executionTimeout: Duration.hours(2),
         retentionPeriod: Duration.days(1),

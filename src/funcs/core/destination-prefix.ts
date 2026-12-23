@@ -1,11 +1,8 @@
 import { CloudWatchLogsArchiverValidateError } from './cloudwatch-logs-archiver-errors';
 import {
   DESTINATION_PREFIX_CHARACTERS,
-  DESTINATION_PREFIX_DAY_TOKEN,
-  DESTINATION_PREFIX_LOG_GROUP_TOKEN,
-  DESTINATION_PREFIX_MONTH_TOKEN,
+  DESTINATION_PREFIX_TOKEN,
   DESTINATION_PREFIX_TOKENS,
-  DESTINATION_PREFIX_YEAR_TOKEN,
   MAX_DESTINATION_PREFIX_LENGTH,
 } from '../../settings/consts';
 
@@ -76,10 +73,10 @@ export const assertDestinationPrefixTemplate = (template: string): void => {
   }
 
   const sample = template
-    .replaceAll(DESTINATION_PREFIX_LOG_GROUP_TOKEN, 'a')
-    .replaceAll(DESTINATION_PREFIX_YEAR_TOKEN, '2026')
-    .replaceAll(DESTINATION_PREFIX_MONTH_TOKEN, '01')
-    .replaceAll(DESTINATION_PREFIX_DAY_TOKEN, '01');
+    .replaceAll(DESTINATION_PREFIX_TOKEN.LOG_GROUP, 'a')
+    .replaceAll(DESTINATION_PREFIX_TOKEN.YEAR, '2026')
+    .replaceAll(DESTINATION_PREFIX_TOKEN.MONTH, '01')
+    .replaceAll(DESTINATION_PREFIX_TOKEN.DAY, '01');
   if (sample.length > MAX_DESTINATION_PREFIX_LENGTH || !DESTINATION_PREFIX_PATTERN.test(sample)) {
     throw new CloudWatchLogsArchiverValidateError(
       'Params.Export.DestinationPrefixTemplate exceeds the CreateExportTask destinationPrefix limits.',
@@ -100,10 +97,10 @@ export const buildDestinationPrefix = (template: string, parts: DestinationPrefi
 
   // Date tokens are replaced before `{logGroup}`, so a sanitized name is not scanned again.
   const prefix = template
-    .replaceAll(DESTINATION_PREFIX_YEAR_TOKEN, parts.year)
-    .replaceAll(DESTINATION_PREFIX_MONTH_TOKEN, parts.month)
-    .replaceAll(DESTINATION_PREFIX_DAY_TOKEN, parts.day)
-    .replaceAll(DESTINATION_PREFIX_LOG_GROUP_TOKEN, sanitizeLogGroupName(parts.logGroupName));
+    .replaceAll(DESTINATION_PREFIX_TOKEN.YEAR, parts.year)
+    .replaceAll(DESTINATION_PREFIX_TOKEN.MONTH, parts.month)
+    .replaceAll(DESTINATION_PREFIX_TOKEN.DAY, parts.day)
+    .replaceAll(DESTINATION_PREFIX_TOKEN.LOG_GROUP, sanitizeLogGroupName(parts.logGroupName));
 
   if (prefix.length > MAX_DESTINATION_PREFIX_LENGTH || !DESTINATION_PREFIX_PATTERN.test(prefix)) {
     throw new CloudWatchLogsArchiverValidateError(

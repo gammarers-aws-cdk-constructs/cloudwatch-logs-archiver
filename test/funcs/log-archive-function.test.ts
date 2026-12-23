@@ -17,6 +17,12 @@ import { StrictEnvValidationError } from 'strict-env-resolver';
 import * as exportWindow from '../../src/funcs/core/export-window';
 import { handler } from '../../src/funcs/log-archive.lambda';
 
+jest.mock('../../src/settings/consts', () => ({
+  ...jest.requireActual('../../src/settings/consts'),
+  // Production budget is 2 hours (720 RUNNING waits). Tests exhaust a 20-second budget instead.
+  EXPORT_TASK_WAIT_MAX_SECONDS: 20,
+}));
+
 /**
  * Scheduler / durable input shape matching EventBridge Scheduler target payload
  * (see `cloudwatch-logs-archiver` ScheduleTargetInput).
@@ -324,6 +330,18 @@ describe('Lambda Function Handler testing', () => {
 
       expect(getSucceededPayload(result)).toStrictEqual({ ExportedCount: 1 });
       expect(cwLogsMock.commandCalls(DescribeExportTasksCommand)).toHaveLength(3);
+    });
+
+    it('fails when the export task stays RUNNING past the wait budget', async () => {
+      mockCompletedExport(['example/log-group']);
+      cwLogsMock.on(DescribeExportTasksCommand).resolves({
+        exportTasks: [{ status: { code: 'RUNNING' } }],
+      });
+
+      const result = await invokeHandler(SCHEDULE_EVENT);
+
+      expect(getFailedErrorMessage(result)).toBe('Export failed for 1 of 1 log group(s): example/log-group');
+      expect(cwLogsMock.commandCalls(CreateExportTaskCommand)).toHaveLength(1);
     });
 
     it('returns FAILED when an export window is missing', async () => {

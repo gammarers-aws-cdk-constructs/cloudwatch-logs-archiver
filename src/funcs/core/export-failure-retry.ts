@@ -2,10 +2,10 @@
  * Whether a FAILED export task is still allowed one retry.
  * A boolean is not used, so the call site shows which attempt this is.
  */
-export const ExportFailureRetry = {
-  First: 'first',
-  Retried: 'retried',
-} as const;
+export const ExportFailureRetry = Object.freeze({
+  FIRST: 'first',
+  RETRIED: 'retried',
+} as const);
 
 /** Attempt state for a FAILED export task. */
 export type ExportFailureRetry = typeof ExportFailureRetry[keyof typeof ExportFailureRetry];
@@ -17,4 +17,4 @@ export type ExportFailureRetry = typeof ExportFailureRetry[keyof typeof ExportFa
  * @returns `true` only for the first failure.
  */
 export const shouldRetryFailedExport = (failureRetry: ExportFailureRetry): boolean =>
-  failureRetry === ExportFailureRetry.First;
+  failureRetry === ExportFailureRetry.FIRST;
