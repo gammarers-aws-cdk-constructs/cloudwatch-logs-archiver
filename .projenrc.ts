@@ -17,7 +17,7 @@ const project = new ProjenCdkConstructLibrary({
     'resource-criteria-validator@^0.4.1',
   ],
   devDeps: [
-    '@gammarers/projen-projects@^0.8.0',
+    '@gammarers/projen-projects@^0.9.2',
     '@aws/durable-execution-sdk-js@3.0.0',
     '@aws/durable-execution-sdk-js-testing@^1.4.2',
     '@aws-sdk/client-cloudwatch-logs@^3.1063.0',

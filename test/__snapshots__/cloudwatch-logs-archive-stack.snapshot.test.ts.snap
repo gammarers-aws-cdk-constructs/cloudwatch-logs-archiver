@@ -309,7 +309,7 @@ exports[`CloudWatchLogsArchiveStack snapshot should match snapshot: archiver 1`]
         ],
         "Code": {
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-us-east-1",
-          "S3Key": "cdc0824f2e0e1579b4c0d108c4549420cd3e3199e82839c5b956167808dbea34.zip",
+          "S3Key": "<ASSET_HASH>.zip",
         },
         "Description": "A function to archive logs s3 bucket from CloudWatch Logs.",
         "DurableConfig": {

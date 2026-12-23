@@ -43,7 +43,7 @@
     "@aws-sdk/client-resource-groups-tagging-api": "^3.1063.0",
     "@aws/durable-execution-sdk-js": "3.0.0",
     "@aws/durable-execution-sdk-js-testing": "^1.4.2",
-    "@gammarers/projen-projects": "^0.8.0",
+    "@gammarers/projen-projects": "^0.9.2",
     "@smithy/node-http-handler": "^4.4.0",
     "@stylistic/eslint-plugin": "^2",
     "@types/aws-lambda": "^8.10.162",
@@ -160,7 +160,10 @@
           "tsconfig": "test/tsconfig.json"
         }
       ]
-    }
+    },
+    "snapshotSerializers": [
+      "@gammarers/projen-projects/lib/core/asset-hash-serializer.js"
+    ]
   },
   "types": "lib/index.d.ts",
   "jsii": {
